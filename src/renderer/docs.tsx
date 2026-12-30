@@ -2,7 +2,8 @@ import React from 'react'
 import { createPortal } from 'react-dom'
 import { Download, Printer } from 'lucide-react'
 import type { jsPDF } from 'jspdf'
-import { fdate, fmt } from './api'
+import { amountInWords, fdate, fmt } from './api'
+import { receiptFooter, receiptGroups, type ReceiptData } from './receipt'
 import { Modal, useUI } from './ui'
 import { savePdf } from './pdf'
 
@@ -22,32 +23,38 @@ function Head({ s, title }: { s: Record<string, string>; title: string }) {
   )
 }
 
-export function ReceiptDoc({ d }: { d: any }) {
+export function ReceiptDoc({ d }: { d: ReceiptData }) {
   const p = d.payment
-  const rows: [string, React.ReactNode][] = [
-    ['Received From', p.customer_name],
-    ['Mobile Number', p.customer_mobile],
-    ['Vehicle Registration', `${p.reg_no}${p.make_model ? ' - ' + p.make_model : ''}`],
-    ['Payment Mode', p.mode + (p.mode === 'Bank' && p.bank_name ? ` - ${p.bank_name}` : '') + (p.txn_ref ? ` (Ref: ${p.txn_ref})` : '')],
-    ['EMI Number(s)', d.allocations.length ? d.allocations.map((a: any) => `#${a.emi_no} (${fmt(a.amount)}${a.amount < a.amount_due ? ' part' : ''})`).join(', ') : '—'],
-    ['Notes', p.notes || '—'],
-  ]
+  const { footer, disclaimer } = receiptFooter(d.settings)
   return (
     <div className="paper bg-white text-slate-900 p-8 text-[13px] relative" style={{ minHeight: 520 }}>
-      <Head s={d.settings} title="PAYMENT RECEIPT" />
-      <div className="flex justify-between font-semibold mb-3"><span>Receipt No: {p.receipt_no}</span><span>Date: {fdate(p.payment_date)}</span></div>
+      <Head s={d.settings} title="EMI PAYMENT RECEIPT" />
+      {!!d.info?.length && <div className="text-[11px] text-slate-500 -mt-2 mb-3">{d.info.map((i) => `${i.label}: ${i.value}`).join('   ·   ')}</div>}
+      <div className="flex justify-between font-semibold mb-3"><span>Receipt No: {p.receipt_no ?? 'Preview, not saved'}</span>{p.txn_ref && <span>Txn Reference: {p.txn_ref}</span>}<span>Date: {fdate(p.payment_date)}</span></div>
       {p.status === 'void' && <div className="text-red-600 font-bold text-center text-lg mb-2">*** VOIDED ***</div>}
-      <table className="w-full border border-slate-300 mb-4"><tbody>
-        {rows.map(([k, v]) => <tr key={k}><td className="border border-slate-300 bg-slate-50 font-semibold px-3 py-2 w-1/3">{k}</td><td className="border border-slate-300 px-3 py-2">{v}</td></tr>)}
-      </tbody></table>
-      <div className="flex justify-between items-center bg-brand-50 rounded-lg px-5 py-4 mb-14">
-        <div><div className="text-[11px] text-slate-500">Amount Received</div><div className="text-2xl font-bold">{fmt(p.amount)}</div></div>
-        <div className="text-right"><div className="text-[11px] text-slate-500">Remaining Outstanding</div><div className="text-lg font-bold">{fmt(d.outstanding)}</div></div>
+      <div className="grid grid-cols-2 gap-3 mb-4">
+        {receiptGroups(d).filter((g) => g.rows.length).map((g) => (
+          <table key={g.title} className="w-full border border-slate-300 self-start"><tbody>
+            <tr><td colSpan={2} className="border border-slate-300 bg-slate-100 font-bold px-3 py-1.5 text-[12px] uppercase tracking-wide">{g.title}</td></tr>
+            {g.rows.map(([k, v]) => <tr key={k}><td className="border border-slate-300 bg-slate-50 font-semibold px-3 py-1.5 w-2/5">{k}</td><td className="border border-slate-300 px-3 py-1.5">{v}</td></tr>)}
+          </tbody></table>
+        ))}
       </div>
-      <div className="flex justify-between mt-10 text-xs">
+      <div className="flex justify-between items-center bg-brand-50 rounded-lg px-5 py-4 mb-4">
+        <div><div className="text-[11px] text-slate-500">Amount Received</div><div className="text-2xl font-bold">{fmt(p.amount)}</div><div className="text-[11px] italic text-slate-600">{amountInWords(p.amount)}</div></div>
+        {d.balance && <div className="text-right text-[12px] leading-6">
+          <div>Previous Outstanding: <b>{fmt(d.balance.outstanding_before)}</b></div>
+          <div>Amount Received: <b>− {fmt(p.amount)}</b></div>
+          <div className="text-[14px]">Remaining Outstanding: <b>{fmt(d.balance.outstanding_after)}</b></div>
+        </div>}
+      </div>
+      <div className="font-semibold">Received with thanks.</div>
+      {footer && <div className="text-[11px] text-slate-500">{footer}</div>}
+      <div className="flex justify-between mt-14 text-xs">
         <div className="border-t border-slate-500 pt-1 w-52">Customer Signature</div>
         <div className="border-t border-slate-500 pt-1 w-52 text-right">Authorised Signatory</div>
       </div>
+      {disclaimer && <div className="text-center text-[10.5px] text-slate-400 mt-6">{disclaimer}</div>}
     </div>
   )
 }

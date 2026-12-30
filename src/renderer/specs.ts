@@ -50,4 +50,45 @@ export const agentSpec = (d: any): Spec => ({
       rows: g.rows.map((r: any) => [r.agreement_no, r.customer_name, r.reg_no, fmt(r.finance_amount), fmt(r.outstanding), r.finance_status]) })),
   ],
 })
+/** Financier Financial Ledger (financier:ledger). Balance = credits - debits: positive is Cr, negative Dr.
+ *  The same spec is drawn on screen (FinancierLedger.tsx) and printed / exported (GenericDoc, genericPdf). */
+export const crdr = (p: number) => (p === 0 ? fmt(0) : `${fmt(Math.abs(p))} ${p > 0 ? 'Cr' : 'Dr'}`)
+// receipts saved before v12 store 'Bank' for a bank-account payment: shown under today's name
+const modeOf = (r: any) => (r.mode ? (r.mode === 'Bank' ? 'Bank Account' : r.mode) + (r.mode !== 'Cash' && r.bank_name ? ' · ' + r.bank_name : '') : '—')
+export const financierLedgerSpec = (d: any): Spec => {
+  const E = d.entries as any[]
+  const receipts = E.filter((r) => r.type === 'Customer Receipt')
+  const settlements = E.filter((r) => r.type === 'Settlement')
+  const otherCr = E.filter((r) => r.type === 'Other Transaction' && r.credit > 0)
+  const debits = E.filter((r) => r.debit > 0)
+  const f = d.financier
+  const c = (label: string, right = false) => ({ label, right })
+  return {
+    title: 'FINANCIER FINANCIAL LEDGER', settings: d.settings,
+    subtitle: `Financier: ${f.name}${f.company ? ' (' + f.company + ')' : ''} · ${f.agent_code} · Period: ${fdate(d.from)} to ${fdate(d.to)}`,
+    summary: [['Opening Balance', crdr(d.opening)], ['Total Receipts', fmt(d.total_receipts)], ['Total Settlements', fmt(d.total_settlements)], ['Total Credit', fmt(d.total_credit)], ['Total Debit', fmt(d.total_debit)], ['Closing Balance', crdr(d.closing)]],
+    sections: [
+      { heading: '1. Opening Balance', columns: [c('Particulars'), c('Amount', true)], rows: [[`Balance brought forward as on ${fdate(d.from)}`, crdr(d.opening)]] },
+      { heading: '2. Customer Receipt – Credit', columns: [c('Date'), c('Customer'), c('Vehicle'), c('Receipt No.'), c('Txn Reference'), c('Payment Mode'), c('Amount', true)],
+        rows: receipts.map((r) => [fdate(r.date), r.customer_name, r.reg_no, r.ref_no, r.txn_ref || '—', modeOf(r), fmt(r.credit)]),
+        foot: ['3. Total Receipts', '', '', '', '', '', fmt(d.total_receipts)] },
+      { heading: '4. Settlement – Credit', columns: [c('Date'), c('Vehicle'), c('Customer'), c('Settlement Ref.'), c('Txn Reference'), c('Payment Mode'), c('Amount', true)],
+        rows: settlements.map((r) => [fdate(r.date), r.reg_no || '—', r.customer_name || '—', r.ref_no, r.txn_ref || '—', modeOf(r), fmt(r.credit)]),
+        foot: ['5. Total Settlements', '', '', '', '', '', fmt(d.total_settlements)] },
+      ...(otherCr.length ? [{ heading: 'Other Transaction – Credit', columns: [c('Date'), c('Particulars'), c('Ref No.'), c('Txn Reference'), c('Payment Mode'), c('Amount', true)],
+        rows: otherCr.map((r) => [fdate(r.date), r.description, r.ref_no, r.txn_ref || '—', modeOf(r), fmt(r.credit)]), foot: ['Total other credits', '', '', '', '', fmt(d.other_credits)] }] : []),
+      { heading: '6. Total Credit', columns: [c('Particulars'), c('Amount', true)],
+        rows: [['Customer receipts', fmt(d.total_receipts)], ['Settlements', fmt(d.total_settlements)], ['Other transactions (credit)', fmt(d.other_credits)]], foot: ['Total Credit', fmt(d.total_credit)] },
+      { heading: '7. All Debit Transactions', columns: [c('Date'), c('Particulars'), c('Customer / Vehicle'), c('Agreement / Txn No.'), c('Payment Mode'), c('Debit Amount', true)],
+        rows: debits.map((r) => [fdate(r.date), r.type === 'Finance Disbursement' ? 'Finance disbursement' : r.description, [r.customer_name, r.reg_no].filter(Boolean).join(' · ') || '—', r.ref_no, modeOf(r), fmt(r.debit)]),
+        foot: ['8. Total Debit', '', '', '', '', fmt(d.total_debit)] },
+      { heading: '9. Closing Balance', columns: [c('Particulars'), c('Amount', true)],
+        rows: [['Opening balance', crdr(d.opening)], ['Add: Total Credit', fmt(d.total_credit)], ['Less: Total Debit', fmt(d.total_debit)]], foot: ['Closing Balance', crdr(d.closing)] },
+      { heading: 'Ledger (running balance)', columns: [c('Date'), c('Particulars'), c('Reference No.'), c('Transaction Type'), c('Debit', true), c('Credit', true), c('Running Balance', true)],
+        rows: [['', 'Opening balance', '', '', '', '', crdr(d.opening)], ...E.map((r) => [fdate(r.date), r.description, r.ref_no, r.type, r.debit ? fmt(r.debit) : '', r.credit ? fmt(r.credit) : '', crdr(r.balance)])],
+        bold: [0], foot: ['', 'Total', '', '', fmt(d.total_debit), fmt(d.total_credit), crdr(d.closing)] },
+    ],
+    note: 'Credit: customer receipts, settlements and credit-side other transactions. Debit: finance disbursed on this financier\'s agreements and debit-side other transactions. Closing Balance = Opening Balance + Total Credit - Total Debit; the opening balance is worked out from every transaction before the From date.',
+  }
+}
 void fmtPdf

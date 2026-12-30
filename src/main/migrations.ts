@@ -334,7 +334,80 @@ const LEDGERS: [string, string][] = [
   ['Finance Disbursement Suspense', 'Current Liabilities'], ['Opening Balance Equity', 'Capital Account'],
 ]
 
-export const LATEST_VERSION = 9
+export const LATEST_VERSION = 12
+
+/** v12: financier on EMI receipts and a transaction reference on Other Transaction / Settlement Entry.
+ *  - payments.agent_id: the financier chosen on the receipt. Existing receipts keep NULL and are read through their
+ *    agreement's financier (no historical receipt is rewritten).
+ *  - financier_txns.txn_ref: optional UPI / bank / cheque reference typed by the user.
+ *  Purely additive. */
+function migrateV12(db: DB) {
+  db.transaction(() => {
+    const cols = (t: string) => new Set((db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name))
+    if (!cols('payments').has('agent_id')) db.exec(`ALTER TABLE payments ADD COLUMN agent_id INTEGER REFERENCES agents(id)`)
+    db.exec(`CREATE INDEX IF NOT EXISTS ix_payment_agent ON payments(agent_id)`)
+    if (!cols('financier_txns').has('txn_ref')) db.exec(`ALTER TABLE financier_txns ADD COLUMN txn_ref TEXT NOT NULL DEFAULT ''`)
+    db.pragma('user_version = 12')
+  })()
+}
+
+/** v11: Transactions → Other Transaction and Settlement Entry, and the Financier Ledger.
+ *  - financier_txns: one row per Other Transaction / Settlement, linked to the financier (agents), and for a
+ *    settlement to the vehicle, its customer and (when there is one) its agreement. client_token is unique, so a
+ *    repeated Save can never store the same entry twice; ref_no is OT-nnnnnn / ST-nnnnnn.
+ *  - "Financier Accounts" (Current Liabilities): the system ledger these entries post against in the double-entry
+ *    books (the other side is Cash or the chosen bank account).
+ *  Purely additive: no existing table, row or ledger is changed (a ledger that already has this exact name is taken
+ *  over as the system ledger rather than duplicated, since ledger names are unique). */
+function migrateV11(db: DB) {
+  db.transaction(() => {
+    db.exec(`CREATE TABLE IF NOT EXISTS financier_txns(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ref_no TEXT UNIQUE,
+      kind TEXT NOT NULL CHECK(kind IN('other','settlement')),
+      txn_date TEXT NOT NULL,
+      agent_id INTEGER NOT NULL REFERENCES agents(id),
+      direction TEXT NOT NULL CHECK(direction IN('Credit','Debit')),
+      amount INTEGER NOT NULL CHECK(amount > 0),
+      mode TEXT NOT NULL,
+      account TEXT NOT NULL CHECK(account IN('Cash','By Account')),
+      bank_account_id INTEGER REFERENCES bank_accounts(id),
+      vehicle_id INTEGER REFERENCES vehicles(id),
+      customer_id INTEGER REFERENCES customers(id),
+      agreement_id INTEGER REFERENCES finance_agreements(id),
+      description TEXT NOT NULL DEFAULT '',
+      client_token TEXT UNIQUE,
+      status TEXT NOT NULL DEFAULT 'valid' CHECK(status IN('valid','void')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`)
+    db.exec(`CREATE INDEX IF NOT EXISTS ix_fintxn_agent ON financier_txns(agent_id, txn_date)`)
+    db.exec(`CREATE INDEX IF NOT EXISTS ix_fintxn_vehicle ON financier_txns(vehicle_id)`)
+    const name = 'Financier Accounts'
+    const ex = db.prepare('SELECT id, system FROM ledgers WHERE name=? COLLATE NOCASE').get(name) as { id: number; system: number } | undefined
+    if (ex) { if (!ex.system) db.prepare('UPDATE ledgers SET system=1 WHERE id=?').run(ex.id) }
+    else {
+      const g = db.prepare(`SELECT id FROM ledger_groups WHERE name='Current Liabilities'`).get() as { id: number } | undefined
+      const gid = g?.id ?? Number(db.prepare(`INSERT INTO ledger_groups(name,nature,system) VALUES('Current Liabilities','Liability',1)`).run().lastInsertRowid)
+      const r = db.prepare('INSERT INTO ledgers(name,group_id,system) VALUES(?,?,1)').run(name, gid)
+      db.prepare('UPDATE ledgers SET ledger_code=? WHERE id=?').run('LDG-' + String(r.lastInsertRowid).padStart(4, '0'), r.lastInsertRowid)
+    }
+    db.pragma('user_version = 11')
+  })()
+}
+
+/** v10: Financier Master → Financier Company (agents.company), and Add Vehicle & Finance → separate Make and Model
+ *  (vehicles.make, vehicles.model). Purely additive: existing rows start blank and keep every stored value; the
+ *  combined vehicles.make_model stays the display value everywhere and is rebuilt from Make + Model when saved. */
+function migrateV10(db: DB) {
+  db.transaction(() => {
+    const cols = (t: string) => new Set((db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name))
+    if (!cols('agents').has('company')) db.exec(`ALTER TABLE agents ADD COLUMN company TEXT NOT NULL DEFAULT ''`)
+    const v = cols('vehicles')
+    if (!v.has('make')) db.exec(`ALTER TABLE vehicles ADD COLUMN make TEXT NOT NULL DEFAULT ''`)
+    if (!v.has('model')) db.exec(`ALTER TABLE vehicles ADD COLUMN model TEXT NOT NULL DEFAULT ''`)
+    db.pragma('user_version = 10')
+  })()
+}
 
 /** v9: Add Vehicle & Finance → RTO / Insurance tab. RC owner name and RC details already live on vehicles; this adds
  *  RC endorsed (Yes / No), RC with, and from / expiry dates for insurance, pollution, tax and permit. All optional,
@@ -505,7 +578,10 @@ export function migrate(db: DB) {
   if (v < 6) { migrateV6(db); v = 6 }
   if (v < 7) { migrateV7(db); v = 7 }
   if (v < 8) { migrateV8(db); v = 8 }
-  if (v < 9) migrateV9(db)
+  if (v < 9) { migrateV9(db); v = 9 }
+  if (v < 10) { migrateV10(db); v = 10 }
+  if (v < 11) { migrateV11(db); v = 11 }
+  if (v < 12) migrateV12(db)
   db.pragma('foreign_keys = ON')
 }
 

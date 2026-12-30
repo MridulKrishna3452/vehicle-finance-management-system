@@ -105,10 +105,144 @@ html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *
   transition: background-color .25s ease, border-color .25s ease, color .25s ease, fill .25s ease, box-shadow .25s ease !important;
 }
 
+/* ===================== EMI Receipt: receipt printer =====================
+   A graphite thermal printer; the paper feeds out of its slot while the receipt prints. Motion is short (about 2 s)
+   and stops when done; with reduced motion the receipt simply appears. */
+.rp-stage { background: radial-gradient(130% 70% at 50% 0%, rgb(var(--c-surface)) 0%, rgb(var(--c-desk-panel)) 62%, rgb(var(--c-desk-soft)) 100%); }
+.rp { display: flex; flex-direction: column; align-items: center; padding: 28px 16px 44px; min-height: 100%; }
+.rp-machine { width: 392px; max-width: 100%; position: relative; z-index: 2; }
+.rp-body {
+  position: relative; height: 112px; border-radius: 18px 18px 14px 14px;
+  background: linear-gradient(180deg, #3b4559 0%, #262e3e 52%, #1c2331 100%);
+  box-shadow: 0 22px 34px -20px rgba(15, 23, 42, .6), inset 0 1px 0 rgba(255, 255, 255, .09), inset 0 -2px 0 rgba(0, 0, 0, .35);
+}
+.rp-body::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 48%; border-radius: 18px 18px 40% 40% / 18px 18px 14px 14px; background: linear-gradient(180deg, rgba(255, 255, 255, .10), rgba(255, 255, 255, 0)); pointer-events: none; }
+.rp-body::after { content: ''; position: absolute; left: 14px; right: 14px; bottom: -6px; height: 8px; border-radius: 0 0 10px 10px; background: #141a25; z-index: -1; } /* foot */
+.rp-panel { position: absolute; top: 17px; left: 22px; right: 22px; display: flex; align-items: center; gap: 8px; }
+.rp-led { width: 8px; height: 8px; border-radius: 50%; background: #4a5468; box-shadow: inset 0 1px 1px rgba(0, 0, 0, .55); transition: background-color .3s ease, box-shadow .3s ease; }
+.rp-status { font-size: 9.5px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: rgba(226, 232, 240, .55); }
+.rp-grille { margin-left: auto; width: 66px; height: 9px; border-radius: 3px; background: repeating-linear-gradient(90deg, rgba(0, 0, 0, .5) 0 3px, transparent 3px 6px); opacity: .7; }
+.rp-slot { position: absolute; left: 26px; right: 26px; bottom: 22px; height: 14px; border-radius: 7px; overflow: hidden; background: #0a0e16; box-shadow: inset 0 3px 6px rgba(0, 0, 0, .85), 0 1px 0 rgba(255, 255, 255, .08); }
+.rp-roller { position: absolute; inset: 4px 12px; border-radius: 3px; background: repeating-linear-gradient(180deg, #2a3242 0 3px, #3b4558 3px 6px); }
+.rp-idle .rp-led { animation: rp-breathe 3.2s ease-in-out infinite; }
+.rp-printing .rp-led { background: #5ed293; box-shadow: 0 0 0 3px rgba(94, 210, 147, .16), 0 0 10px 2px rgba(94, 210, 147, .5); }
+.rp-printing .rp-status { color: rgba(226, 232, 240, .85); }
+.rp-printing .rp-roller { animation: rp-roll .32s linear infinite; }
+.rp-printing .rp-body { animation: rp-hum .16s linear infinite; }
+.rp-done .rp-led { background: #5ed293; box-shadow: 0 0 8px 1px rgba(94, 210, 147, .4); }
+@keyframes rp-breathe { 0%, 100% { background: #4a5468; } 50% { background: #66738b; } }
+@keyframes rp-roll { to { background-position: 0 6px; } }
+@keyframes rp-hum { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(.5px); } }
+
+/* the paper: it leaves the slot and grows downward; its lower edge fades in like fresh print */
+.rp-feed { position: relative; z-index: 3; width: 348px; max-width: calc(100% - 8px); margin-top: -29px; padding: 0 12px; overflow: hidden; transition-property: height; transition-timing-function: cubic-bezier(.35, .1, .35, 1); }
+.rp-feed::before { content: ''; position: absolute; top: 0; left: 12px; right: 12px; height: 12px; z-index: 2; background: linear-gradient(rgba(10, 14, 22, .35), rgba(10, 14, 22, 0)); pointer-events: none; }
+.rp-paper { position: relative; background: #fff; box-shadow: 0 14px 26px -16px rgba(15, 23, 42, .45), 0 1px 3px rgba(15, 23, 42, .08); margin-bottom: 18px; }
+.rp-tear { position: absolute; left: 0; right: 0; bottom: -7px; height: 7px; background: conic-gradient(from -45deg at 50% 100%, #fff 90deg, transparent 0) 0 0 / 10px 100% repeat-x; }
+.rp-head-glow { position: absolute; left: 12px; right: 12px; bottom: 0; height: 36px; z-index: 2; pointer-events: none; background: linear-gradient(rgba(255, 255, 255, 0), #fff 85%); }
+.rp-hint { margin-top: 18px; font-size: 12.5px; color: rgb(var(--c-slate-500)); letter-spacing: .01em; }
+.rp-idle .rp-feed { height: 0 !important; }
+
+/* ===================== thermal receipt (fixed paper colours, any theme) ===================== */
+.thermal { position: relative; overflow: hidden; padding: 22px 20px 18px; color: #1f2937; font-size: 11.5px; line-height: 1.5; font-variant-numeric: tabular-nums; background: #fff; }
+.thermal .tr-head { text-align: center; }
+.thermal .tr-logo { height: 44px; width: auto; max-width: 120px; object-fit: contain; margin: 0 auto 6px; display: block; opacity: 1; }
+.thermal .tr-biz { font-size: 15px; font-weight: 700; letter-spacing: .03em; color: #0f1b33; text-transform: uppercase; line-height: 1.3; }
+.thermal .tr-small { font-size: 10.5px; color: #4b5563; }
+.thermal .tr-pre { white-space: pre-line; }
+.thermal .tr-muted { color: #9aa3b2; }
+.thermal .tr-sep { border-top: 1px dashed #c3cad6; margin: 10px 0 8px; }
+.thermal .tr-title { text-align: center; font-size: 12.5px; font-weight: 700; letter-spacing: .2em; color: #0f1b33; margin-bottom: 6px; }
+.thermal .tr-flag { display: table; margin: 0 auto 8px; padding: 2px 8px; border-radius: 4px; font-size: 9.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; }
+.thermal .tr-void { color: #b91c1c; background: #fee2e2; border-color: #fca5a5; }
+.thermal .tr-group { font-size: 9.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: #6b7280; margin-bottom: 3px; }
+.thermal .tr-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 1px 0; }
+.thermal .tr-k { color: #6b7280; flex-shrink: 0; }
+.thermal .tr-v { color: #111827; font-weight: 500; text-align: right; overflow-wrap: anywhere; }
+.thermal .tr-strong .tr-v { font-weight: 700; color: #0f1b33; }
+.thermal .tr-rule { border-top: 1px solid #d5dae2; margin: 4px 0; }
+.thermal .tr-amount { text-align: center; background: #f2f5fa; border: 1px solid #dde4ef; border-radius: 6px; padding: 10px 8px 9px; margin: 2px 0 10px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.thermal .tr-amount-label { font-size: 9.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: #6b7280; }
+.thermal .tr-amount-value { font-size: 22px; font-weight: 700; color: #0f1b33; line-height: 1.25; margin: 2px 0; }
+.thermal .tr-words { font-size: 10px; font-style: italic; color: #4b5563; }
+.thermal .tr-foot { text-align: center; }
+.thermal .tr-thanks { font-size: 12px; font-weight: 700; color: #0f1b33; margin-bottom: 2px; }
+.thermal .tr-sign { margin: 34px 0 8px; }
+.thermal .tr-sign span { display: inline-block; min-width: 60%; border-top: 1px solid #6b7280; padding-top: 3px; font-size: 10.5px; color: #374151; }
+
+/* ===================== printed documents: Financier Ledger register, Vehicle Finance Agreement =====================
+   Fixed paper colours; thin black rules like a printed register / agreement form. */
+.doc { background: #fff; color: #111827; font-size: 12px; line-height: 1.45; padding: 30px 34px 34px; font-variant-numeric: tabular-nums; }
+.doc .num { text-align: right; white-space: nowrap; }
+.doc-letterhead { display: flex; align-items: center; justify-content: center; gap: 14px; text-align: center; padding-bottom: 10px; border-bottom: 2px solid #1f2937; }
+.doc-logo { height: 58px; width: auto; max-width: 110px; object-fit: contain; opacity: 1 !important; }
+.doc-biz { font-family: Georgia, 'Times New Roman', serif; font-size: 23px; font-weight: 700; letter-spacing: .02em; color: #0f1b33; text-transform: uppercase; line-height: 1.2; }
+.doc-lh-line { font-size: 11px; color: #374151; }
+.doc-pre { white-space: pre-line; }
+.doc-note { font-size: 10.5px; color: #4b5563; margin-top: 8px; }
+.doc-signs { display: grid; gap: 28px; margin-top: 54px; font-size: 11.5px; text-align: center; }
+.doc-signs-2 { grid-template-columns: 1fr 1fr; }
+.doc-signs-3 { grid-template-columns: 1fr 1fr 1fr; }
+.doc-signs > div { border-top: 1px solid #111827; padding-top: 5px; font-weight: 600; }
+.doc-signs small { display: block; font-weight: 400; color: #4b5563; font-size: 10.5px; margin-top: 1px; }
+
+.reg-title { text-align: center; font-size: 15px; font-weight: 700; letter-spacing: .28em; margin: 12px 0 10px; color: #0f1b33; }
+.reg-meta { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+.reg-meta th, .reg-meta td { border: 1px solid #6b7280; padding: 5px 9px; text-align: left; font-size: 12px; }
+.reg-meta th { width: 15%; background: #f3f4f6; font-weight: 600; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.reg-meta td { width: 35%; font-weight: 600; }
+.reg-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.reg-table th { border: 1px solid #1f2937; border-bottom-width: 2px; background: #eef1f6; padding: 6px 8px; font-size: 11.5px; font-weight: 700; text-align: left; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.reg-table th.num { text-align: right; }
+.reg-table td { border-left: 1px solid #1f2937; border-right: 1px solid #1f2937; border-bottom: 1px solid #c9ced8; padding: 5px 8px; vertical-align: top; overflow-wrap: anywhere; }
+.reg-table tr { break-inside: avoid; }
+.reg-table .reg-veh { font-weight: 600; white-space: nowrap; }
+.reg-ob td { background: #f8fafc; font-weight: 600; font-style: italic; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.reg-empty { text-align: center; color: #6b7280; padding: 16px !important; }
+.reg-total td { border: 1px solid #1f2937; border-top-width: 2px; font-weight: 700; background: #f3f4f6; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.reg-keep { break-inside: avoid; }
+.reg-summary { margin: 14px 0 0 auto; border-collapse: collapse; min-width: 46%; }
+.reg-summary th, .reg-summary td { border: 1px solid #6b7280; padding: 5px 10px; font-size: 12px; }
+.reg-summary th { text-align: left; background: #f3f4f6; font-weight: 600; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.reg-summary td { text-align: right; font-weight: 600; white-space: nowrap; }
+.reg-summary .reg-close th, .reg-summary .reg-close td { border: 2px solid #111827; font-size: 13px; font-weight: 700; }
+
+/* the app hides the last table row's bottom rule on screens; printed forms keep every rule */
+.doc .reg-meta tr:last-child > td { border-bottom-color: #6b7280; }
+.doc .reg-summary tr:last-child > td { border-bottom-color: #111827; }
+.doc .reg-total tr:last-child > td { border-bottom-color: #1f2937; }
+.doc .agr-ids tr:last-child > td { border-bottom-color: #1f2937; }
+.agr .agr-title { text-align: center; font-family: Georgia, 'Times New Roman', serif; font-size: 18px; font-weight: 700; letter-spacing: .14em; margin: 12px 0 8px; color: #0f1b33; }
+.agr-ids { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+.agr-ids th, .agr-ids td { border: 1.5px solid #1f2937; padding: 6px 10px; font-size: 12.5px; text-align: left; }
+.agr-ids th { background: #eef1f6; width: 17%; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.agr-ids td { font-weight: 700; }
+.agr-block { border: 1.5px solid #1f2937; margin-bottom: 10px; break-inside: avoid; }
+.agr-h { background: #1f2937; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .14em; padding: 4px 10px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.agr-grid { display: grid; }
+.agr-cell { display: flex; min-height: 27px; border-top: 1px solid #b8bec9; }
+.agr-grid > .agr-cell:nth-child(odd):not(.agr-wide) { border-right: 1px solid #b8bec9; }
+.agr-wide { grid-column: 1 / -1; }
+.agr-k { flex: 0 0 38%; background: #f4f6f9; color: #374151; padding: 5px 9px; font-size: 11px; font-weight: 600; border-right: 1px solid #d5dae2; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.agr-wide .agr-k { flex-basis: 19%; }
+.agr-v { flex: 1; padding: 5px 9px; font-size: 12px; color: #111827; overflow-wrap: anywhere; white-space: pre-line; }
+.agr-none { padding: 8px 10px; font-size: 11.5px; color: #4b5563; font-style: italic; }
+.agr-notes { padding: 8px 10px; font-size: 12px; white-space: pre-line; min-height: 40px; }
+.agr-end { break-inside: avoid; }
+.agr-place { display: flex; justify-content: space-between; margin-top: 18px; font-size: 12px; }
+.agr .doc-signs { margin-top: 62px; }
+
 #print-root { display: none; }
+@page register { size: A4 portrait; margin: 12mm 11mm 15mm; @bottom-center { content: 'Page ' counter(page) ' of ' counter(pages); font-size: 9pt; color: #4b5563; } }
+@page agreement { size: A4 portrait; margin: 11mm 11mm 14mm; @bottom-center { content: 'Page ' counter(page) ' of ' counter(pages); font-size: 9pt; color: #4b5563; } }
+@page thermal { size: 80mm 297mm; margin: 4mm 3mm; }
 @media print {
   @page { size: A4; margin: 12mm; }
   body { background: #fff; }
   #root { display: none !important; }
   #print-root { display: block !important; }
+  .print-thermal { page: thermal; width: 72mm; margin: 0 auto; }
+  .print-thermal .thermal { padding: 0; font-size: 9pt; }
+  #print-root .reg { page: register; padding: 0; }
+  #print-root .agr { page: agreement; padding: 0; }
 }

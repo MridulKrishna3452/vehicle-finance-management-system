@@ -2,10 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Users, Car, CalendarClock, IndianRupee, BookOpen, FileBarChart, Landmark, UserCheck, FileUp, FolderTree, BookText,
   LayoutGrid, Building2, LogOut, UserPlus, FilePlus2, Receipt, ArrowLeftRight, NotebookPen, AlertTriangle, Scale, TrendingUp, PieChart, FileSearch,
-  Info, Keyboard, FolderOpen, LayoutDashboard, Database, CalendarRange, Search, History, Bell, PanelLeftClose, PanelLeftOpen, ChevronRight, CarFront, User, Sun, Moon,
+  Info, Keyboard, FolderOpen, LayoutDashboard, Database, CalendarRange, Search, History, Bell, PanelLeftClose, PanelLeftOpen, ChevronRight, CarFront, User, Sun, Moon, ArrowRightLeft, HandCoins, IdCard,
 } from 'lucide-react'
 import { UIProvider, Modal } from './ui'
-import { call, fmt, maskAadhaar } from './api'
+import { call, fdate, fmt, maskAadhaar } from './api'
 import { applyTheme, loadTheme, savedTheme, storeTheme, type Theme } from './theme'
 import Masters from './pages/Masters'
 import Vehicles from './pages/Vehicles'
@@ -18,9 +18,11 @@ import Accounts from './pages/Accounts'
 import Import from './pages/Import'
 import Dashboard from './pages/Dashboard'
 import DataManagement from './pages/DataManagement'
+import { OtherTransaction, SettlementEntry } from './pages/FinancierTxns'
+import RcList from './pages/RcList'
 
 const BankBook = () => <CashBook bank />
-const PAGES: Record<string, (p: any) => any> = { masters: Masters, vehicles: Vehicles, emi: Emi, receipt: EmiReceipt, cash: CashBook, bank: BankBook, accounts: Accounts, reports: Reports, import: Import, settings: Settings, overview: Dashboard, data: DataManagement }
+const PAGES: Record<string, (p: any) => any> = { masters: Masters, vehicles: Vehicles, emi: Emi, receipt: EmiReceipt, cash: CashBook, bank: BankBook, accounts: Accounts, reports: Reports, import: Import, settings: Settings, overview: Dashboard, data: DataManagement, other_txn: OtherTransaction, settlement: SettlementEntry, rc_list: RcList }
 /** older page keys that now live inside the Masters screens */
 const REDIRECT: Record<string, string> = { customers: 'customers', agents: 'agents', catalogue: 'catalogue' }
 
@@ -40,15 +42,17 @@ export const COMMANDS: Record<string, Cmd> = {
   new_customer: { label: 'New Customer', icon: UserPlus, page: 'masters', params: { cat: 'customers', add: true } },
   new_agreement: { label: 'New Agreement', icon: FilePlus2, page: 'vehicles', params: { add: true } },
   new_payment: { label: 'New Payment', icon: IndianRupee, page: 'receipt' },
-  t_agreements: { label: 'Agreement Listing', ribbon: 'Finance Agreement', icon: Car, page: 'vehicles' },
+  t_agreements: { label: 'Agreement Listing', ribbon: 'New Agreement', icon: Car, page: 'vehicles' },
   t_emi: { label: 'EMI Management', ribbon: 'Agreement Listing', icon: CalendarClock, page: 'emi' },
   t_receipt: { label: 'EMI Receipt', icon: Receipt, page: 'receipt' },
   t_cash: { label: 'Cash Entry', icon: BookOpen, page: 'cash', params: { add: true } },
   t_bank: { label: 'Bank Entry', icon: Landmark, page: 'bank', params: { add: true } },
   t_transfer: { label: 'Fund Transfer', icon: ArrowLeftRight, page: 'accounts', params: { tab: 'Journal Entries', xfer: true } },
   t_journal: { label: 'Journal Voucher', icon: NotebookPen, page: 'accounts', params: { tab: 'Journal Entries', journal: true } },
-  r_statements: { label: 'Statements', icon: FileBarChart, page: 'reports' },
-  r_overdue: { label: 'Overdue EMIs', icon: AlertTriangle, page: 'emi', params: { status: 'Overdue' } },
+  t_other: { label: 'Other Transaction', icon: ArrowRightLeft, page: 'other_txn' },
+  t_settle: { label: 'Settlement Entry', icon: HandCoins, page: 'settlement' },
+  r_statements: { label: 'Financial Ledger', icon: FileBarChart, page: 'reports' },
+  r_rc: { label: 'RC List', icon: IdCard, page: 'rc_list' },
   r_cashbook: { label: 'Cash Book', icon: BookOpen, page: 'cash' },
   r_bankbook: { label: 'Bank Book', icon: Landmark, page: 'bank' },
   r_ledger: { label: 'Ledger Report', icon: FileSearch, ...fin('ledger') },
@@ -64,14 +68,17 @@ export const COMMANDS: Record<string, Cmd> = {
   h_db: { label: 'Data Folder', icon: FolderOpen, action: 'dbfolder' },
 }
 
-/** sidebar: every screen the ribbon offered, grouped by area (nothing removed) */
+/** sidebar, grouped by area. Screens no longer listed here (Bank Master, Ledger Group, Ledger Account, Cash / Bank
+ *  Entry, Fund Transfer, Journal Voucher, the Accounts section, Data Management) still exist with all their records:
+ *  they stay in COMMANDS, so Recent and links from other screens keep working. */
 const NAV: [string, string[]][] = [
   ['Overview', ['q_overview']],
-  ['Masters', ['masters', 'm_customers', 'm_agents', 'm_banks', 'm_groups', 'm_ledgers']],
-  ['Transactions', ['t_agreements', 't_emi', 't_receipt', 't_cash', 't_bank', 't_transfer', 't_journal']],
-  ['Accounts', ['r_cashbook', 'r_bankbook', 'r_ledger', 'a_journals', 'r_trial', 'r_pl', 'r_bs']],
-  ['Reports', ['r_statements', 'r_overdue']],
-  ['Utilities', ['u_import', 'u_data', 'settings']],
+  // All Masters stays a screen (and in Recent) but is no longer listed here
+  ['Masters', ['m_customers', 'm_agents']],
+  ['Transactions', ['t_agreements', 't_emi', 't_receipt', 't_other', 't_settle']],
+  ['Reports', ['r_statements', 'r_rc']],
+  // Data Management stays a screen (and in Recent) but is no longer listed here
+  ['Utilities', ['u_import', 'settings']],
 ]
 const GROUP_OF: Record<string, string> = Object.fromEntries(NAV.flatMap(([g, ids]) => ids.map((id) => [id, g])))
 const rlabel = (id: string) => COMMANDS[id].ribbon ?? COMMANDS[id].label
@@ -170,7 +177,7 @@ export default function App() {
             <GlobalSearch onOpenAgreement={(id) => go('vehicles', { agreement_id: id }, 't_agreements')} onOpenCustomer={(id) => nav('customers', { view: id })} />
             <div className="flex items-center gap-1.5 shrink-0">
               <RecentMenu recent={recent} run={run} />
-              <Alerts bump={st.n} open={() => run('r_overdue')} />
+              <Alerts bump={st.n} openAgreement={(id) => go('emi', { agreement_id: id }, 't_emi')} />
               <span className="hidden lg:flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-line bg-desk-panel text-[12px] text-slate-600" title="Financial year (April to March)"><CalendarRange size={13} className="text-slate-400" /> FY {fy()}</span>
               <button id="theme-toggle" onClick={toggleTheme} className="btn-icon" aria-pressed={theme === 'dark'}
                 title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>
@@ -210,21 +217,41 @@ function RecentMenu({ recent, run }: { recent: string[]; run: (id: string) => vo
   )
 }
 
-/** header: overdue EMI alert (real count from the EMI schedule) */
-function Alerts({ bump, open }: { bump: number; open: () => void }) {
+/** header: overdue EMI alert (real count from the EMI schedule); the list opens each agreement in Agreement Listing */
+function Alerts({ bump, openAgreement }: { bump: number; openAgreement: (agreementId: number) => void }) {
   const [o, setO] = useState<{ n: number; amt: number } | null>(null)
+  const [open, setOpen] = useState(false)
+  const [list, setList] = useState<any[] | null>(null)
   const last = useRef(0)
+  const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (Date.now() - last.current < 60_000 && o) return // at most once a minute
     last.current = Date.now()
     call<any>('dashboard:get').then((d) => setO({ n: d.overdue_emis, amt: d.overdue_amount })).catch(() => undefined)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bump])
+  useEffect(() => { const f = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }; window.addEventListener('mousedown', f); return () => window.removeEventListener('mousedown', f) }, [])
+  const toggle = () => {
+    if (!open) call<any[]>('emi:list', { status: 'Overdue' }).then(setList).catch(() => setList([]))
+    setOpen((x) => !x)
+  }
   const n = o?.n ?? 0
   return (
-    <button id="alerts-btn" onClick={open} className="relative btn-icon" title={n ? `${n} overdue EMI${n === 1 ? '' : 's'} · ${fmt(o!.amt)} — open Overdue EMIs` : 'No overdue EMIs'} aria-label="Overdue EMI alerts">
-      <Bell size={15} />{n > 0 && <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-semibold leading-4 text-center">{n > 99 ? '99+' : n}</span>}
-    </button>
+    <div className="relative" ref={ref}>
+      <button id="alerts-btn" onClick={toggle} aria-expanded={open} className="relative btn-icon" title={n ? `${n} overdue EMI${n === 1 ? '' : 's'} · ${fmt(o!.amt)}` : 'No overdue EMIs'} aria-label="Overdue EMI alerts">
+        <Bell size={15} />{n > 0 && <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-semibold leading-4 text-center">{n > 99 ? '99+' : n}</span>}
+      </button>
+      {open && <div id="alerts-menu" className="absolute right-0 top-10 w-80 rounded-xl border border-line bg-surface shadow-pop p-1.5 animate-pop max-h-[420px] overflow-y-auto" role="menu">
+        <div className="px-2.5 pt-1.5 pb-1 eyebrow">Overdue EMIs</div>
+        {list === null && <div className="px-2.5 py-3 text-[12.5px] text-slate-500">Loading…</div>}
+        {list?.length === 0 && <div className="px-2.5 py-3 text-[12.5px] text-slate-500">No overdue EMIs.</div>}
+        {list?.slice(0, 12).map((e) => (
+          <button key={e.id} role="menuitem" onClick={() => { setOpen(false); openAgreement(e.agreement_id) }} className="w-full flex items-center gap-3 px-2.5 py-2 rounded-md text-left hover:bg-desk-panel">
+            <div className="min-w-0 flex-1"><div className="text-[13px] font-medium text-ink truncate">{e.customer_name}</div><div className="text-[12px] text-slate-500 truncate">{e.reg_no} · EMI {e.emi_no} · due {fdate(e.due_date)}</div></div>
+            <span className="text-[12.5px] font-medium text-red-600 tabular-nums shrink-0">{fmt(e.remaining)}</span></button>))}
+        {(list?.length ?? 0) > 12 && <div className="px-2.5 py-2 text-[12px] text-slate-500">and {list!.length - 12} more</div>}
+      </div>}
+    </div>
   )
 }
 

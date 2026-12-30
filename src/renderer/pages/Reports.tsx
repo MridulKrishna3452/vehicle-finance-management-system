@@ -5,6 +5,7 @@ import { PageHeader, useAction, useLoad } from '../ui'
 import { CustomerDoc, DocModal, GenericDoc, PeriodDoc } from '../docs'
 import { customerPdf, genericPdf, periodPdf } from '../pdf'
 import { agentSpec } from '../specs'
+import FinancierLedger from './FinancierLedger'
 
 export default function Reports() {
   const run = useAction()
@@ -23,7 +24,9 @@ export default function Reports() {
   const genC = async () => { const d = await run(() => call('reports:customer', { id: Number(cust) })); if (d) setDoc({ kind: 'cust', d }) }
   return (
     <div>
-      <PageHeader title="Reports & Statements" subtitle="Generate, preview, print or export statements as PDF" />
+      <PageHeader title="Financial Ledger" subtitle="Financier ledger for a period, plus cash, customer and financier-wise statements (preview, print or export as PDF)" />
+      <FinancierLedger />
+      <h2 className="eyebrow mt-6 mb-2">Other statements</h2>
       <div className="grid grid-cols-2 gap-4">
         <div className="card p-5">
           <h3 className="font-semibold flex items-center gap-2 mb-1"><FileText size={17} /> Cash statement for a period</h3>

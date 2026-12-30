@@ -11,6 +11,7 @@ export interface Entry { date: string; type: string; narration: string; source?:
 export const SYSTEM_LEDGERS = {
   cash: 'Cash', receivables: 'Customer Receivables', interest: 'Interest Income', charges: 'Other Charges Income', late: 'Late Fee Income',
   otherIncome: 'Other Income', expenses: 'General Expenses', suspense: 'Finance Disbursement Suspense', equity: 'Opening Balance Equity',
+  financiers: 'Financier Accounts', // v11: Other Transaction / Settlement Entry post against this ledger
 } as const
 
 export function createAccounting(db: DB) {
@@ -209,7 +210,11 @@ export function createAccounting(db: DB) {
        FROM finance_agreements a WHERE a.status<>'Cancelled'`,
       sys('receivables'),
     ).filter((r) => r.ledger !== r.expected)
-    return { ok: !unbalanced.length && !emptyEntries.length && !unposted.length && !stillPosted.length && !mism.length, unbalanced, empty_entries: emptyEntries, unposted_payments: unposted, voided_but_posted: stillPosted, receivable_mismatch: mism }
+    // v11: every valid Other Transaction / Settlement has exactly one valid journal entry
+    const finPosting = get<{ n: number }>(`SELECT name n FROM sqlite_master WHERE type='table' AND name='financier_txns'`)
+      ? all(`SELECT t.ref_no, (SELECT COUNT(*) FROM journal_entries e WHERE e.source_type='fin_txn' AND e.source_id=t.id AND e.status='valid') n
+             FROM financier_txns t WHERE t.status='valid'`).filter((r) => r.n !== 1) : []
+    return { ok: !unbalanced.length && !emptyEntries.length && !unposted.length && !stillPosted.length && !mism.length && !finPosting.length, unbalanced, empty_entries: emptyEntries, unposted_payments: unposted, voided_but_posted: stillPosted, receivable_mismatch: mism, financier_posting: finPosting }
   }
 
   return { sys, post, reverse, reverseBySource, rewrite, accrueEmi, accrueDue, audit, trialBalance, profitLoss, balanceSheet, statement, integrity, ledgerBalances, startDate }

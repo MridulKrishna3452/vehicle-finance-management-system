@@ -94,7 +94,7 @@ export default function AgreementMaster() {
         </div>
       </div>
       {form && <VehicleForm initial={form} onClose={() => setForm(null)} onSaved={after} />}
-      {pay && <PaymentModal agreementId={pay} onClose={() => setPay(null)} onDone={() => { setPay(null); reload(); reloadD() }} />}
+      {pay && <PaymentModal agreementId={pay} onClose={() => setPay(null)} onDone={() => { reload(); reloadD() }} />}
     </div>
   )
 }

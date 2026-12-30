@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { UserPlus, FilePlus2, IndianRupee, CarFront, ArrowRight } from 'lucide-react'
+import { UserPlus, FilePlus2, IndianRupee, ArrowRight } from 'lucide-react'
 import { call, fdate, fmt } from '../api'
 import { Empty, useLoad, useUI, Th } from '../ui'
+import { AgreementDetails, AgreementSearch, lastAgreement } from './AgreementDetails'
 
 const fileLbl = (x: any) => (x.file_no != null ? 'MK ' + String(x.file_no).padStart(4, '0') : x.agreement_no)
 const ago = (iso: string) => {
@@ -15,13 +16,13 @@ export default function Dashboard() {
   const { nav } = useUI()
   const { data: d } = useLoad(() => call<any>('dashboard:get'), [])
   const [feed, setFeed] = useState<'payments' | 'agreements' | 'customers' | 'updates'>('payments')
+  const [agr, setAgr] = useState<number | null>(lastAgreement) // the agreement selected last (Finance Agreement / Agreement Listing)
 
-  // the four quick actions open the existing workflows (the same screens and forms as the sidebar)
+  // the three quick actions open the existing workflows (the same screens and forms as the sidebar)
   const actions = [
     { id: 'customer', l: 'New Customer', d: 'Register a hirer or guarantor with contact and KYC details.', where: 'Customer Master', i: UserPlus, go: () => nav('customers', { add: true }) },
-    { id: 'agreement', l: 'New Agreement', d: 'Add a vehicle with its finance agreement, RTO details and EMI schedule.', where: 'Finance Agreement', i: FilePlus2, go: () => nav('vehicles', { add: true }) },
+    { id: 'agreement', l: 'New Agreement', d: 'Add a vehicle with its finance agreement, RTO details and EMI schedule.', where: 'New Agreement', i: FilePlus2, go: () => nav('vehicles', { add: true }) },
     { id: 'emi', l: 'Collect EMI', d: 'Record an EMI payment against an agreement and issue the receipt.', where: 'EMI Receipt', i: IndianRupee, go: () => nav('receipt') },
-    { id: 'vehicle', l: 'Add Vehicle', d: 'Add a vehicle record on its own, without a finance agreement.', where: 'Finance Agreement', i: CarFront, go: () => nav('vehicles', { add: true, vehicle_only: true }) },
   ]
   const today = new Date()
 
@@ -38,7 +39,7 @@ export default function Dashboard() {
           <h2 id="dash-actions-title" className="text-[17px] font-semibold text-ink">Quick actions</h2>
           <p className="text-[13px] text-slate-500 mt-0.5">Start the most common tasks in one click.</p>
         </div>
-        <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {actions.map((a) => (
             <button key={a.id} id={`qa-${a.id}`} onClick={a.go}
               className="group flex flex-col text-left min-h-[200px] rounded-xl border border-line bg-surface p-5 transition-[border-color,box-shadow,background-color] duration-150 hover:border-brand-300 hover:bg-brand-50/40 hover:shadow-pop focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40">
@@ -50,6 +51,16 @@ export default function Dashboard() {
                 Open {a.where}<ArrowRight size={14} className="transition-transform duration-150 group-hover:translate-x-0.5" /></span>
             </button>))}
         </div>
+      </section>
+
+      {/* agreement details: the same shared panel as Agreement Listing */}
+      <section className="mb-5" id="dash-agreement" aria-label="Agreement details">
+        <div className="flex items-end justify-between gap-4 mb-3">
+          <div><h2 className="text-[17px] font-semibold text-ink">Agreement details</h2>
+            <p className="text-[13px] text-slate-500 mt-0.5">Select an agreement to see its schedule, receipts and full record.</p></div>
+          <div className="w-full max-w-md"><AgreementSearch id="dash-agr-search" value={agr} onChange={setAgr} /></div>
+        </div>
+        <AgreementDetails agreementId={agr} onDeleted={() => setAgr(null)} className="h-[520px]" />
       </section>
 
       {/* recent activity */}

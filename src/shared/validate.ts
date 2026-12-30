@@ -87,3 +87,38 @@ const VALIDATORS: Record<Rule, (v: string, o?: Opts) => string | null> = {
 export function finalProblem(rule: Rule, v: string, label?: string, required = false): string | null {
   return VALIDATORS[rule](v ?? '', { label, required })
 }
+
+/* ---------- vehicle record (Vehicle and RTO / Insurance tabs); also checked by the backend on every save ---------- */
+// chassis / engine number: capital letters and digits only, any length (old chassis numbers are shorter than a 17-character VIN)
+const VEHICLE_ID_RE = /^[A-Z0-9]+$/
+// RC with: letters (any script), digits, spaces and the separators / - ,
+const RC_WITH_RE = /^[\p{L}\p{M}0-9 /,-]+$/u
+/** chassis / engine number as typed: lowercase becomes uppercase (nothing else is changed, so mistakes stay visible) */
+export const toVehicleId = (v: string) => (v ?? '').toUpperCase()
+/** RC owner name: English letters A–Z / a–z and spaces only */
+export const RC_OWNER_MSG = 'RC owner name: only alphabetic characters and spaces are allowed.'
+const RC_OWNER_RE = /^[A-Za-z ]+$/
+/** what may be typed or pasted into RC owner name: anything else is dropped */
+export const stripRcOwner = (v: string) => (v ?? '').replace(/[^A-Za-z ]/g, '')
+export function validateRcOwner(v: string, o?: Opts): string | null {
+  const t = (v ?? '').trim()
+  if (!t) return o?.required ? MSG.required('RC owner name') : null
+  return RC_OWNER_RE.test(t) ? null : RC_OWNER_MSG
+}
+export function validateVehicleId(v: string, o?: Opts): string | null {
+  const t = toVehicleId(v).trim(), l = o?.label ?? 'Number'
+  if (!t) return o?.required ? MSG.required(l) : null
+  return VEHICLE_ID_RE.test(t) ? null : `${l}: only letters A–Z and digits 0–9 are allowed (no spaces or symbols).`
+}
+export function validateRcWith(v: string, o?: Opts): string | null {
+  const t = (v ?? '').trim(), l = o?.label ?? 'RC with'
+  if (!t) return o?.required ? MSG.required(l) : null
+  return RC_WITH_RE.test(t) ? null : `${l}: only letters, digits, spaces and / - , are allowed.`
+}
+/** an optional from / expiry pair: only checked when both dates are entered; the same day is allowed */
+export function validateDateRange(from: string, to: string, label: string): string | null {
+  return from && to && to < from ? `${label}: expiry date cannot be earlier than the from date.` : null
+}
+
+/** Add Vehicle & Finance → Vehicle category: the only choices offered for new and edited vehicles (exact labels) */
+export const VEHICLE_FORM_CATEGORIES = ['Two Wheeler', 'Three-Wheeler', 'Four-Wheeler', 'Six-Wheeler', 'Eight-Wheeler', 'Others'] as const

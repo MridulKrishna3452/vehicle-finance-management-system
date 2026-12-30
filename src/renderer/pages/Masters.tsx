@@ -74,6 +74,7 @@ export const CFG: Record<string, MasterCfg> = {
     deactivate: { label: 'Deactivate', message: (r) => `Deactivate ${r.name}? Existing agreements keep this financier; the financier can no longer be chosen for new agreements.`, run: (r) => call('agents:setStatus', { id: r.id, active: false }), reactivate: (r) => call('agents:setStatus', { id: r.id, active: true }) },
     tabs: [
       { name: 'Main Details', fields: [
+        { k: 'company', label: 'Financier company', max: 120, span: 2, hint: 'Company or firm the financier belongs to' },
         { k: 'name', label: 'Financier name', req: true, rule: 'name', span: 2, hint: 'Letters and spaces only' },
         { k: 'mobile', label: 'Mobile number', req: true, rule: 'mobile', hint: '10 digits' }, { k: 'alt_contact', label: 'Alternate mobile number', rule: 'mobile', hint: 'Optional · 10 digits' },
         { k: 'address', label: 'Address', type: 'textarea', rows: 6, span: 2, max: 600, hint: 'Enter the complete address' }] },

@@ -384,7 +384,7 @@ const integrity = (H) => { const r = H['reports:integrity'](); assert.ok(r.ok, J
   const v1Cash = 1000000 + 30000 - 2000
   initSchema(db)
   const core = createCore(db); const H = core.handlers
-  assert.equal(db.pragma('user_version', { simple: true }), 9)
+  assert.equal(db.pragma('user_version', { simple: true }), 12)
   assert.equal(H['cash:list']({}).balance, v1Cash); ok('migration: cash balance identical to the old system')
   assert.equal(db.prepare('select count(*) n from payments').get().n, 2); assert.equal(db.prepare('select count(*) n from cash_transactions').get().n, 2)
   const v = H['vehicles:get']({ id: 1 }); assert.equal(v.agreement_no, 'AGR-000001'); assert.equal(v.interest_amount, 20000); assert.equal(v.outstanding, 120000 - 45000); assert.equal(v.paid, 45000); ok('migration: agreement preserved, numbered, interest derived, outstanding unchanged')
@@ -404,7 +404,7 @@ const integrity = (H) => { const r = H['reports:integrity'](); assert.ok(r.ok, J
   assert.deepEqual(g('A'), { c: 'Ramesh', p: '9847012345' }); assert.deepEqual(g('B'), { c: 'Suma', p: '9847012346' })
   assert.deepEqual(g('C'), { c: 'Call office 0483 22', p: '' }); assert.deepEqual(g('D'), { c: 'Latha', p: '' })
   assert.equal(db.prepare(`select count(*) n from audit_log where action='split_emergency_contact'`).get().n, 2)
-  assert.equal(db.pragma('user_version', { simple: true }), 9); ok('v4 migration: emergency contact split safely and audited; unclear values left as they were')
+  assert.equal(db.pragma('user_version', { simple: true }), 12); ok('v4 migration: emergency contact split safely and audited; unclear values left as they were')
 }
 { // v4 -> v5 migration: Agent Master -> Financier Master. Separate address fields are appended to the address text;
   // nothing is deleted, IDs and agreement links are unchanged
@@ -424,7 +424,7 @@ const integrity = (H) => { const r = H['reports:integrity'](); assert.ok(r.ok, J
   assert.equal(addr('Empty'), 'Thrissur - 680001')
   assert.deepEqual(db.prepare('select id, agent_code, name, mobile, city, district, state, pin_code, email, notes, status from agents order by id').all(), before)
   assert.equal(db.prepare(`select count(*) n from audit_log where action='merge_address'`).get().n, 3)
-  assert.equal(db.pragma('user_version', { simple: true }), 9)
+  assert.equal(db.pragma('user_version', { simple: true }), 12)
   migrate(db); assert.equal(addr('Full'), 'House 5, MG Road\nKochi, Ernakulam, Kerala - 682001'); ok('v5 migration: financier address merged and audited; no rows or columns removed; re-run is a no-op')
 }
 { // v5 -> v6 migration: Customer Master restructuring. Address parts appended to the address text; nothing deleted;
@@ -447,7 +447,7 @@ const integrity = (H) => { const r = H['reports:integrity'](); assert.ok(r.ok, J
   assert.equal(db.prepare(`select count(*) n from customers where aadhaar_hash<>''`).get().n, 0, 'older customers are not given a fingerprint they never had')
   assert.match(db.prepare(`select value from app_secrets where key='aadhaar_salt'`).get().value, /^[0-9a-f]{32}$/)
   assert.equal(db.prepare(`select count(*) n from audit_log where action='merge_address' and entity='customer'`).get().n, 2)
-  assert.equal(db.pragma('user_version', { simple: true }), 9)
+  assert.equal(db.pragma('user_version', { simple: true }), 12)
   const H = withTestAadhaar(createCore(db)).handlers
   assert.deepEqual(H['customers:list']({ search: '123456789012' }).map((r) => r.name), ['Full'], 'older last-4-only customer listed as a possible match')
   migrate(db); assert.equal(addr('StateOnly'), 'Some street')
@@ -464,7 +464,7 @@ const integrity = (H) => { const r = H['reports:integrity'](); assert.ok(r.ok, J
   assert.deepEqual(db.prepare('select key, value from business_settings order by key').all(), before)
   assert.deepEqual(db.prepare(`select whatsapp, whatsapp_same from customers where name='Old Cust'`).get(), { whatsapp: '', whatsapp_same: 0 })
   assert.equal(db.prepare('select count(*) n from company_contacts').get().n, 0); assert.equal(db.prepare('select count(*) n from company_info').get().n, 0)
-  assert.equal(db.pragma('user_version', { simple: true }), 9)
+  assert.equal(db.pragma('user_version', { simple: true }), 12)
   migrate(db); ok('v7 migration: contact persons / business information tables and customer WhatsApp added; existing settings unchanged; re-run is a no-op')
 }
 // ===================== Add Vehicle & Finance → Main tab: File Number, Hirer, Guarantor, Financier =====================
@@ -547,11 +547,11 @@ const integrity = (H) => { const r = H['reports:integrity'](); assert.ok(r.ok, J
   db.prepare(`INSERT INTO finance_agreements(vehicle_id,finance_company,finance_amount,down_payment,total_payable,emi_amount,emi_count,start_date,due_day,status) VALUES(1,'X',100000,0,120000,30000,4,'2020-01-05',5,'Active')`).run()
   initSchema(db)
   const cols = new Set(db.prepare('pragma table_info(finance_agreements)').all().map((c) => c.name))
-  assert.ok(cols.has('file_no') && cols.has('guarantor_customer_id')); assert.equal(db.pragma('user_version', { simple: true }), 9)
+  assert.ok(cols.has('file_no') && cols.has('guarantor_customer_id')); assert.equal(db.pragma('user_version', { simple: true }), 12)
   const before = db.prepare('select * from finance_agreements order by id').all()
   assert.ok(before.every((a) => a.file_no === null && a.guarantor_customer_id === null)); assert.equal(before[0].agreement_no, 'AGR-000001')
   db.pragma('user_version = 7'); migrate(db)
-  assert.deepEqual(db.prepare('select * from finance_agreements order by id').all(), before); assert.equal(db.pragma('user_version', { simple: true }), 9)
+  assert.deepEqual(db.prepare('select * from finance_agreements order by id').all(), before); assert.equal(db.pragma('user_version', { simple: true }), 12)
   const H = withTestAadhaar(createCore(db)).handlers
   assert.equal(H['agreements:nextFileNo']().file_label, 'MK 0001', 'numbering starts at 0001 on an upgraded database')
   ok('v8 migration: file number + guarantor link columns added; existing agreements untouched and not numbered; re-run is a no-op')
@@ -569,7 +569,7 @@ const integrity = (H) => { const r = H['reports:integrity'](); assert.ok(r.ok, J
   const form = (x = {}) => ({ agreement_date: '2026-12-27', finance_amount: 10000000, emi_amount: 1200000, emi_count: 10, total_payable: 1200000 * 10, start_date: '2026-12-30', notes: 'First file', disbursed_from: 'cash', ...x })
   const rto = { rc_owner: 'Rema Hirer', rc_endorsed: 'Yes', rc_with: 'Office locker', rc_details: 'Original RC\nHP endorsed', insurance_from: '2026-12-01', insurance_to: '2027-11-30', pollution_from: '2026-12-10', pollution_to: '2027-06-09', tax_from: '2026-04-01', tax_to: '2027-03-31', permit_from: '', permit_to: '' }
   const cashBefore = H['cash:list']({}).balance
-  const r = H['vehicles:save']({ ...veh(), colour: 'Black', chassis_no: 'ch-rd-1', engine_no: 'en-rd-1', registration_date: '2026-11-01', ...rto, agreement: form() })
+  const r = H['vehicles:save']({ ...veh(), colour: 'Black', chassis_no: 'chrd1', engine_no: 'enrd1', registration_date: '2026-11-01', ...rto, agreement: form() })
   const v = H['vehicles:get']({ agreement_id: r.agreement_id })
   assert.deepEqual([v.file_no, v.agreement_no], [1, 'MK 0001'])
   assert.deepEqual([v.finance_amount, v.emi_amount, v.emi_count, v.total_payable, v.interest_amount, v.additional_charges, v.down_payment, v.interest_rate, v.finance_company, v.finance_status], [10000000, 1200000, 10, 12000000, 2000000, 0, 0, 0, '', 'Active'])
@@ -578,7 +578,7 @@ const integrity = (H) => { const r = H['reports:integrity'](); assert.ok(r.ok, J
   assert.deepEqual(v.emis.slice(0, 3).map((e) => e.due_date), ['2026-12-30', '2027-01-30', '2027-02-28']); assert.equal(v.emis.length, 10)
   assert.ok(v.emis.every((e) => e.amount_due === 1200000)); assert.equal(v.agreement_notes, 'First file')
   ok('EMI schedule starts on the EMI start date (independent of the agreement date), then monthly with month-end clamp; notes kept')
-  assert.deepEqual(Object.fromEntries(Object.keys(rto).map((k) => [k, v[k]])), rto); assert.deepEqual([v.colour, v.chassis_no, v.engine_no, v.registration_date], ['Black', 'CH-RD-1', 'EN-RD-1', '2026-11-01'])
+  assert.deepEqual(Object.fromEntries(Object.keys(rto).map((k) => [k, v[k]])), rto); assert.deepEqual([v.colour, v.chassis_no, v.engine_no, v.registration_date], ['Black', 'CHRD1', 'ENRD1', '2026-11-01'])
   ok('RTO / Insurance: RC owner, endorsed, with, details and insurance / pollution / tax / permit dates saved and read back; vehicle fields kept')
 
   // Accounts: disbursement source recorded once and read back with the agreement
@@ -746,7 +746,393 @@ const integrity = (H) => { const r = H['reports:integrity'](); assert.ok(r.ok, J
   migrate(db)
   const after = db.prepare('select * from vehicles').all()
   assert.deepEqual(after.map((x) => { const y = { ...x }; for (const k of cols) delete y[k]; return y }), before); assert.ok(after.every((x) => cols.every((k) => x[k] === '')))
-  assert.equal(db.pragma('user_version', { simple: true }), 9); migrate(db)
+  assert.equal(db.pragma('user_version', { simple: true }), 12); migrate(db)
   ok('v9 migration: RTO / Insurance columns added; existing vehicle data (incl. RC number / owner / details) unchanged; re-run is a no-op')
+}
+{ // v10: Financier Company; Add Vehicle & Finance always creates the agreement; Make / Model; six categories; Main + Vehicle mandatory
+  const { handlers: H, db } = fresh()
+  const hirer = H['customers:save']({ name: 'Ravi Hirer', mobile: '9000011111', address: 'A' }).id
+  const guar = H['customers:save']({ name: 'Gita Guarantor', mobile: '9000022222', address: 'B' }).id
+  const fin = H['agents:save']({ company: 'Kerala Motor Finance Pvt Ltd', name: 'Suresh Nair', mobile: '9000033333' }).id
+  const company = () => H['agents:get']({ id: fin }).agent.company
+  assert.equal(company(), 'Kerala Motor Finance Pvt Ltd')
+  assert.ok(H['agents:list']({ search: 'Motor Finance' }).some((a) => a.id === fin), 'searchable by company')
+  H['agents:save']({ id: fin, company: 'KMF Ltd', name: 'Suresh Nair', mobile: '9000033333' }); assert.equal(company(), 'KMF Ltd')
+  H['agents:save']({ id: fin, name: 'Suresh Nair', mobile: '9000033333' }); assert.equal(company(), 'KMF Ltd', 'a caller that does not send the company keeps it')
+  ok('Financier Company: saved on create, loaded, updated, searchable; kept when an older caller omits it')
+
+  const veh = { workflow: 'add_vehicle_finance', customer_id: hirer, reg_no: 'KL07WF0001', make: 'Honda', model: 'Activa 6G', vehicle_type: 'Two Wheeler', chassis_no: 'CHWF1', engine_no: 'ENWF1', colour: 'Red', registration_date: '2026-01-10' }
+  const agr = { agreement_date: '2026-02-01', agent_id: fin, guarantor_customer_id: guar, finance_amount: 5000000, emi_amount: 500000, emi_count: 12, total_payable: 6000000, start_date: '2026-03-01', disbursed_from: 'cash' }
+  const counts = () => ['vehicles', 'finance_agreements', 'emi_schedule', 'journal_entries', 'audit_log'].map((t) => db.prepare(`select count(*) n from ${t}`).get().n)
+  const c0 = counts()
+  fails(() => H['vehicles:save']({ ...veh }), /finance agreement is required/)
+  for (const [k, re] of [['make', /Make/], ['model', /Model/], ['chassis_no', /Chassis number is required/], ['engine_no', /Engine number is required/], ['colour', /Colour is required/], ['registration_date', /Registration date is required/], ['vehicle_type', /Vehicle (type|category)/]])
+    fails(() => H['vehicles:save']({ ...veh, [k]: '', agreement: agr }), re)
+  for (const old of ['Car', 'Commercial', 'Three Wheeler']) fails(() => H['vehicles:save']({ ...veh, vehicle_type: old, agreement: agr }), /Vehicle category must be one of/)
+  fails(() => H['vehicles:save']({ ...veh, agreement: { ...agr, guarantor_customer_id: null } }), /Guarantor is required/)
+  fails(() => H['vehicles:save']({ ...veh, agreement: { ...agr, agent_id: null } }), /Financier is required/)
+  fails(() => H['vehicles:save']({ ...veh, agreement: { ...agr, emi_count: 0 } }), /EMI count/)
+  assert.deepEqual(counts(), c0, 'nothing saved by any refused submission (no orphan vehicle or agreement, no file number used)')
+  assert.equal(H['agreements:nextFileNo']().file_no_next, 1)
+  ok('Add Vehicle & Finance: vehicle never saved without its agreement; every Main and Vehicle field required; old categories refused; refused saves leave nothing behind')
+
+  const r = H['vehicles:save']({ ...veh, agreement: agr })
+  const v = db.prepare('select * from vehicles where id=?').get(r.id)
+  assert.deepEqual([v.make, v.model, v.make_model, v.vehicle_type, v.colour, v.registration_date], ['Honda', 'Activa 6G', 'Honda Activa 6G', 'Two Wheeler', 'Red', '2026-01-10'])
+  const a = db.prepare('select * from finance_agreements where id=?').get(r.agreement_id)
+  assert.deepEqual([a.vehicle_id, a.customer_id, a.file_no, a.agreement_no, a.agent_id, a.guarantor_customer_id], [r.id, hirer, 1, 'MK 0001', fin, guar])
+  assert.equal(db.prepare('select count(*) n from emi_schedule where agreement_id=?').get(r.agreement_id).n, 12)
+  const g = H['vehicles:get']({ agreement_id: r.agreement_id }); assert.deepEqual([g.make, g.model], ['Honda', 'Activa 6G'])
+  assert.equal(H['agreements:view']({ agreement_id: r.agreement_id }).financier.company, 'KMF Ltd')
+  for (const cat of ['Two Wheeler', 'Three-Wheeler', 'Four-Wheeler', 'Six-Wheeler', 'Eight-Wheeler', 'Others']) {
+    H['vehicles:save']({ ...veh, id: r.id, vehicle_type: cat, agreement: { ...agr, id: r.agreement_id } })
+    assert.equal(db.prepare('select vehicle_type from vehicles where id=?').get(r.id).vehicle_type, cat)
+  }
+  assert.equal(db.prepare('select count(*) n from finance_agreements').get().n, 1, 'editing never adds a second agreement')
+  ok('Add Vehicle & Finance: vehicle (Make, Model stored separately; display name Make + Model) and agreement saved together with MK 0001; all six categories accepted; edits do not duplicate')
+
+  // other callers (Import, older code) keep their rules: combined make & model, any category, agreement optional
+  const old = H['vehicles:save']({ customer_id: hirer, reg_no: 'KL07OLD1', make_model: 'Bajaj Pulsar', vehicle_type: 'Commercial' })
+  assert.deepEqual(Object.values(db.prepare('select make, model, make_model, vehicle_type from vehicles where id=?').get(old.id)), ['', '', 'Bajaj Pulsar', 'Commercial'])
+  integrity(H); assert.equal(db.pragma('foreign_key_check').length, 0)
+  ok('Other callers unchanged (Import still saves a combined make & model); ledgers consistent; no foreign-key violations')
+}
+{ // v9 -> v10 migration: Financier Company and Make / Model columns added; every existing value kept
+  const { migrate } = await import('./.t/migrations.js')
+  const { handlers: H, db } = fresh()
+  const c = H['customers:save']({ name: 'Old Owner', mobile: '9000077777', address: 'A' }).id
+  H['agents:save']({ name: 'Old Financier', mobile: '9000066666', address: 'X' })
+  H['vehicles:save']({ customer_id: c, reg_no: 'KL01V10', make_model: 'Hero Honda', vehicle_type: 'Two Wheeler' })
+  db.exec('ALTER TABLE agents DROP COLUMN company; ALTER TABLE vehicles DROP COLUMN make; ALTER TABLE vehicles DROP COLUMN model;'); db.pragma('user_version = 9')
+  const before = { a: db.prepare('select * from agents').all(), v: db.prepare('select * from vehicles').all() }
+  migrate(db)
+  const strip = (rows, ks) => rows.map((x) => { const y = { ...x }; for (const k of ks) delete y[k]; return y })
+  assert.deepEqual(strip(db.prepare('select * from agents').all(), ['company']), before.a)
+  assert.deepEqual(strip(db.prepare('select * from vehicles').all(), ['make', 'model']), before.v)
+  assert.ok(db.prepare('select * from vehicles').all().every((x) => x.make === '' && x.model === ''))
+  assert.equal(db.pragma('user_version', { simple: true }), 12); migrate(db)
+  ok('v10 migration: company / make / model added blank; existing financiers and vehicles unchanged; re-run is a no-op')
+}
+{ // v11: Other Transaction, Settlement Entry and the Financier Ledger
+  const { handlers: H, db } = fresh()
+  const hirer = H['customers:save']({ name: 'Ravi Hirer', mobile: '9000011111', address: 'A' }).id
+  const guar = H['customers:save']({ name: 'Gita Guarantor', mobile: '9000022222', address: 'B' }).id
+  const fin = H['agents:save']({ company: 'KMF Ltd', name: 'Suresh Nair', mobile: '9000033333' }).id
+  const fin2 = H['agents:save']({ name: 'Other Financier', mobile: '9000044444' }).id
+  const bank = H['bank:list']({})[0].id
+  const veh = { workflow: 'add_vehicle_finance', customer_id: hirer, reg_no: 'KL07ST0001', make: 'Honda', model: 'Shine', vehicle_type: 'Two Wheeler', chassis_no: 'CHST1', engine_no: 'ENST1', colour: 'Black', registration_date: '2026-01-10' }
+  const agr = { agreement_date: '2026-02-01', agent_id: fin, guarantor_customer_id: guar, finance_amount: 5000000, emi_amount: 500000, emi_count: 12, total_payable: 6000000, start_date: '2026-03-01', disbursed_from: 'cash' }
+  const v = H['vehicles:save']({ ...veh, agreement: agr })
+  // an edit re-posts the disbursement (old entry reversed): the ledger must still show it once, at the new amount
+  H['vehicles:save']({ ...veh, id: v.id, agreement: { ...agr, id: v.agreement_id, finance_amount: 4000000, emi_amount: 400000, total_payable: 5000000 } })
+  const n = (t) => db.prepare(`select count(*) n from ${t}`).get().n
+  const counts = () => [n('financier_txns'), n('journal_entries'), n('journal_lines')]
+
+  const ot = { description: 'Commission received', txn_date: '2026-03-10', amount: 200000, direction: 'Credit', mode: 'Cash', agent_id: fin }
+  const c0 = counts()
+  fails(() => H['fintxn:saveOther']({ ...ot, description: '' }), /Transaction details is required/)
+  fails(() => H['fintxn:saveOther']({ ...ot, amount: 0 }), /greater than zero/)
+  fails(() => H['fintxn:saveOther']({ ...ot, amount: -500 }), /greater than zero/)
+  fails(() => H['fintxn:saveOther']({ ...ot, amount: 12.5 }), /valid amount/)
+  fails(() => H['fintxn:saveOther']({ ...ot, direction: 'Plus' }), /Credit or Debit/)
+  fails(() => H['fintxn:saveOther']({ ...ot, mode: 'Barter' }), /Invalid payment mode/)
+  fails(() => H['fintxn:saveOther']({ ...ot, mode: 'UPI' }), /Select the bank account/)
+  fails(() => H['fintxn:saveOther']({ ...ot, agent_id: null }), /Select the financier/)
+  fails(() => H['fintxn:saveOther']({ ...ot, agent_id: 9999 }), /Financier not found/)
+  fails(() => H['fintxn:saveOther']({ ...ot, txn_date: '2999-01-01' }), /future/)
+  H['agents:setStatus']({ id: fin2, active: false }); fails(() => H['fintxn:saveOther']({ ...ot, agent_id: fin2 }), /inactive/); H['agents:setStatus']({ id: fin2, active: true })
+  assert.deepEqual(counts(), c0, 'refused saves store and post nothing')
+
+  const a = H['fintxn:saveOther']({ ...ot, client_token: 'tok-1' })
+  assert.equal(a.ref_no, 'OT-000001')
+  assert.deepEqual(H['fintxn:saveOther']({ ...ot, client_token: 'tok-1' }), { id: a.id, ref_no: 'OT-000001', duplicate: true })
+  assert.equal(n('financier_txns'), 1, 'a repeated Save with the same key stores nothing new')
+  fails(() => H['fintxn:saveOther']({ ...ot, client_token: 'tok-2' }), /^CONFIRM:.*OT-000001/)
+  assert.equal(n('financier_txns'), 1)
+  const lines = (id) => db.prepare(`select l.name, jl.debit, jl.credit from journal_entries e join journal_lines jl on jl.entry_id=e.id join ledgers l on l.id=jl.ledger_id where e.source_type='fin_txn' and e.source_id=? order by jl.id`).all(id)
+  assert.deepEqual(lines(a.id), [{ name: 'Cash', debit: 200000, credit: 0 }, { name: 'Financier Accounts', debit: 0, credit: 200000 }])
+  const d = H['fintxn:saveOther']({ ...ot, description: 'Paid to financier', txn_date: '2026-04-10', amount: 100000, direction: 'Debit', mode: 'UPI', bank_account_id: bank, client_token: 'tok-3' })
+  const bankName = H['bank:list']({})[0].name
+  assert.deepEqual(lines(d.id), [{ name: 'Financier Accounts', debit: 100000, credit: 0 }, { name: bankName, debit: 0, credit: 100000 }])
+  const row = db.prepare('select * from financier_txns where id=?').get(d.id)
+  assert.deepEqual([row.kind, row.direction, row.mode, row.account, row.bank_account_id, row.agent_id, row.description], ['other', 'Debit', 'UPI', 'By Account', bank, fin, 'Paid to financier'])
+  assert.equal(db.prepare(`select count(*) n from journal_entries where source_type='fin_txn' and source_id=?`).get(d.id).n, 1)
+  H['fintxn:saveOther']({ ...ot, agent_id: fin2, amount: 777700, client_token: 'tok-4' })
+  ok('Other Transaction: details, amount, Credit / Debit, payment mode and financier validated; Credit = Dr cash Cr Financier Accounts, Debit = Dr Financier Accounts Cr bank; OT- reference; repeated Save never posts twice')
+
+  const st = { vehicle_id: v.id, amount: 1000000, txn_date: '2026-05-01', mode: 'Bank Transfer', account: 'By Account', bank_account_id: bank, agent_id: fin, direction: 'Debit' }
+  const c1 = counts()
+  fails(() => H['fintxn:saveSettlement']({ ...st, vehicle_id: null }), /Select the vehicle number/)
+  fails(() => H['fintxn:saveSettlement']({ ...st, vehicle_id: 9999 }), /Vehicle not found/)
+  fails(() => H['fintxn:saveSettlement']({ ...st, amount: 0 }), /Settlement amount must be greater than zero/)
+  fails(() => H['fintxn:saveSettlement']({ ...st, account: 'Card' }), /Cash or By Account/)
+  fails(() => H['fintxn:saveSettlement']({ ...st, bank_account_id: undefined }), /Select the bank account/)
+  fails(() => H['fintxn:saveSettlement']({ ...st, agent_id: undefined }), /Select the financier/)
+  assert.deepEqual(counts(), c1)
+  const s = H['fintxn:saveSettlement']({ ...st, client_token: 'st-1' })
+  assert.equal(s.ref_no, 'ST-000001', 'settlements have their own series')
+  assert.equal(H['fintxn:saveSettlement']({ ...st, client_token: 'st-1' }).duplicate, true)
+  const srow = db.prepare('select * from financier_txns where id=?').get(s.id)
+  assert.deepEqual([srow.kind, srow.direction, srow.vehicle_id, srow.customer_id, srow.agreement_id, srow.mode, srow.account, srow.bank_account_id, srow.agent_id, srow.txn_date],
+    ['settlement', 'Credit', v.id, hirer, v.agreement_id, 'Bank Transfer', 'By Account', bank, fin, '2026-05-01'], 'always a Credit (a Debit sent by a caller is ignored)')
+  assert.deepEqual(lines(s.id), [{ name: bankName, debit: 1000000, credit: 0 }, { name: 'Financier Accounts', debit: 0, credit: 1000000 }])
+  const cashSt = H['fintxn:saveSettlement']({ ...st, mode: 'Cash', account: 'Cash', bank_account_id: undefined, txn_date: '2026-05-02', amount: 1000, client_token: 'st-2' })
+  assert.equal(lines(cashSt.id)[0].name, 'Cash')
+  assert.equal(H['fintxn:list']({ kind: 'settlement' }).length, 2); assert.equal(H['fintxn:list']({ kind: 'other' }).length, 3)
+  ok('Settlement Entry: vehicle, amount, payment mode, Cash / By Account and financier validated; stored with vehicle, customer and agreement links; posted Credit – Settlement once')
+
+  const p1 = H['payments:record']({ agreement_id: v.agreement_id, amount: 500000, payment_date: '2026-03-05', mode: 'Cash' }).id
+  const p2 = H['payments:record']({ agreement_id: v.agreement_id, amount: 400000, payment_date: '2026-04-05', mode: 'Cash' }).id
+  H['payments:void']({ id: p2, reason: 'entered twice' })
+  fails(() => H['financier:ledger']({ agent_id: fin, from: '2026-05-01', to: '2026-04-01' }), /From date must not be after To date/)
+  fails(() => H['financier:ledger']({ agent_id: null, from: '2026-01-01', to: '2026-02-01' }), /Select the financier/)
+  const L = H['financier:ledger']({ agent_id: fin, from: '2026-03-01', to: '2026-04-30' })
+  assert.equal(L.opening, -4000000, 'opening = the disbursement (debit) before the From date, at its edited amount')
+  assert.deepEqual(L.entries.map((e) => [e.date, e.type, e.debit, e.credit]), [
+    ['2026-03-05', 'Customer Receipt', 0, 500000], ['2026-03-10', 'Other Transaction', 0, 200000], ['2026-04-10', 'Other Transaction', 100000, 0]], 'voided receipt, settlement outside the period and the other financier left out')
+  assert.deepEqual([L.total_receipts, L.total_settlements, L.other_credits, L.total_credit, L.total_debit, L.closing], [500000, 0, 200000, 700000, 100000, -3400000])
+  assert.equal(L.entries.at(-1).balance, L.closing, 'running balance reconciles with the closing balance')
+  assert.equal(L.entries[0].ref_no, db.prepare('select receipt_no from payments where id=?').get(p1).receipt_no)
+  const F = H['financier:ledger']({ agent_id: fin, from: '2026-01-01', to: today() })
+  assert.equal(F.opening, 0)
+  assert.deepEqual(F.entries.filter((e) => e.type === 'Finance Disbursement').map((e) => [e.date, e.debit, e.ref_no]), [['2026-02-01', 4000000, 'MK 0001']], 'the re-posted disbursement appears once')
+  assert.deepEqual([F.total_receipts, F.total_settlements, F.total_credit, F.total_debit, F.closing], [500000, 1001000, 1701000, 4100000, -2399000])
+  assert.equal(new Set(F.entries.map((e) => e.src + e.src_id)).size, F.entries.length, 'no entry appears twice')
+  // the period split is exact: opening of one period = closing of the previous one
+  const P1 = H['financier:ledger']({ agent_id: fin, from: '2026-01-01', to: '2026-03-09' }), P2 = H['financier:ledger']({ agent_id: fin, from: '2026-03-10', to: today() })
+  assert.equal(P2.opening, P1.closing); assert.equal(P2.closing, F.closing)
+  assert.deepEqual(H['financier:ledger']({ agent_id: fin2, from: '2026-01-01', to: today() }).entries.map((e) => e.credit), [777700])
+  // books: the Financier Accounts ledger holds exactly the financier transactions (credits - debits) of every financier
+  assert.equal(-bal(H, 'Financier Accounts'), 200000 - 100000 + 777700 + 1000000 + 1000)
+  integrity(H); assert.equal(db.pragma('foreign_key_check').length, 0)
+  ok('Financial Ledger: opening from earlier entries, receipts / settlements / other credits / debits in the period exactly once, totals and closing balance reconcile; books balanced')
+}
+{ // v10 -> v11 migration: financier_txns table and Financier Accounts ledger added; nothing else changes
+  const { migrate } = await import('./.t/migrations.js')
+  const { handlers: H, db } = fresh()
+  const c = H['customers:save']({ name: 'Old Owner', mobile: '9000077777', address: 'A' }).id
+  H['vehicles:save']({ customer_id: c, reg_no: 'KL01V11', make_model: 'Hero Honda', vehicle_type: 'Two Wheeler' })
+  db.exec(`DROP TABLE financier_txns; DELETE FROM ledgers WHERE name='Financier Accounts'`); db.pragma('user_version = 10')
+  const snap = () => ['customers', 'vehicles', 'agents', 'payments', 'journal_entries', 'journal_lines'].map((t) => db.prepare(`select * from ${t}`).all())
+  const before = snap(), ledgers = db.prepare('select * from ledgers').all()
+  migrate(db)
+  assert.deepEqual(snap(), before)
+  assert.deepEqual(db.prepare(`select * from ledgers where name<>'Financier Accounts'`).all(), ledgers)
+  assert.equal(db.prepare(`select system from ledgers where name='Financier Accounts'`).get().system, 1)
+  assert.equal(db.pragma('user_version', { simple: true }), 12); migrate(db)
+  assert.equal(db.prepare(`select count(*) n from ledgers where name='Financier Accounts'`).get().n, 1, 're-run is a no-op')
+  // a database that already had a user ledger with this name: taken over, not duplicated, its balance kept
+  db.exec(`DROP TABLE financier_txns; UPDATE ledgers SET system=0, opening_balance=12300, opening_side='Cr' WHERE name='Financier Accounts'`); db.pragma('user_version = 10'); migrate(db)
+  assert.deepEqual(Object.values(db.prepare(`select count(*) n, max(system) s, max(opening_balance) o from ledgers where name='Financier Accounts'`).get()), [1, 1, 12300])
+  integrity(H)
+  ok('v11 migration: purely additive (existing records and ledgers unchanged), safe to re-run, an existing same-named ledger is reused')
+}
+{ // v12: financier on EMI receipts, Cash / Bank Account / GPay, transaction references, itemised ledger, carry forward
+  const { handlers: H, db } = fresh()
+  const hirer = H['customers:save']({ name: 'Ravi Hirer', mobile: '9000011111', address: 'A' }).id
+  const guar = H['customers:save']({ name: 'Gita Guarantor', mobile: '9000022222', address: 'B' }).id
+  const finA = H['agents:save']({ company: 'KMF Ltd', name: 'Suresh Nair', mobile: '9000033333' }).id
+  const finB = H['agents:save']({ name: 'Beta Finance', mobile: '9000044444' }).id
+  const bank = H['bank:list']({})[0], bankName = bank.name
+  const veh = { workflow: 'add_vehicle_finance', customer_id: hirer, reg_no: 'KL07FL0001', make: 'Honda', model: 'Shine', vehicle_type: 'Two Wheeler', chassis_no: 'CHFL1', engine_no: 'ENFL1', colour: 'Black', registration_date: '2026-01-10' }
+  const v = H['vehicles:save']({ ...veh, agreement: { agreement_date: '2026-02-01', agent_id: finA, guarantor_customer_id: guar, finance_amount: 5000000, emi_amount: 500000, emi_count: 12, total_payable: 6000000, start_date: '2026-03-01', disbursed_from: `bank:${bank.id}` } })
+  // an older agreement with no financier (direct finance), saved the way Import / older screens save it
+  const direct = H['vehicles:save']({ customer_id: hirer, reg_no: 'KL07FL0002', make_model: 'Bajaj CT100', vehicle_type: 'Two Wheeler', agreement: { agreement_date: '2026-02-01', finance_amount: 1000000, emi_amount: 100000, emi_count: 12, total_payable: 1200000, start_date: '2026-03-01', disbursed_from: 'cash' } })
+
+  // EMI receipt: the agreement's financier is stored; another financier is refused; nothing is written when refused
+  const n = (t) => db.prepare(`select count(*) n from ${t}`).get().n
+  const before = [n('payments'), n('journal_entries')]
+  fails(() => H['payments:record']({ agreement_id: v.agreement_id, amount: 100000, payment_date: '2026-03-05', mode: 'Cash', agent_id: finB }), /belongs to financier Suresh Nair/)
+  fails(() => H['payments:record']({ agreement_id: v.agreement_id, amount: 100000, payment_date: '2026-03-05', mode: 'Paytm' }), /Invalid payment mode/)
+  assert.deepEqual([n('payments'), n('journal_entries')], before)
+  const r1 = H['payments:record']({ agreement_id: v.agreement_id, amount: 500000, payment_date: '2026-03-05', mode: 'GPay', bank_account_id: bank.id, txn_ref: 'GPAY-778899', agent_id: finA }).id
+  const r2 = H['payments:record']({ agreement_id: v.agreement_id, amount: 300000, payment_date: '2026-04-05', mode: 'Bank Account', bank_account_id: bank.id, txn_ref: 'UTR123' }).id
+  const r3 = H['payments:record']({ agreement_id: direct.agreement_id, amount: 100000, payment_date: '2026-03-06', mode: 'Cash', agent_id: finB }).id
+  const r4 = H['payments:record']({ agreement_id: direct.agreement_id, amount: 100000, payment_date: '2026-04-06', mode: 'Cash' }).id
+  const pay = (id) => db.prepare('select agent_id, mode, txn_ref, bank_account_id from payments where id=?').get(id)
+  assert.deepEqual(pay(r1), { agent_id: finA, mode: 'GPay', txn_ref: 'GPAY-778899', bank_account_id: bank.id })
+  assert.equal(pay(r2).agent_id, finA, 'no financier sent: the agreement financier is stored')
+  assert.deepEqual([pay(r3).agent_id, pay(r4).agent_id], [finB, null], 'direct agreement: the chosen financier, or none')
+  const rc = H['payments:receipt']({ id: r1 }).payment
+  assert.deepEqual([rc.agent_name, rc.mode, rc.bank_name, rc.txn_ref], ['Suresh Nair', 'GPay', bankName, 'GPAY-778899'], 'an opened receipt shows its financier, mode and reference')
+  assert.equal(H['payments:list']({ agreementId: v.agreement_id }).find((p) => p.id === r1).agent_name, 'Suresh Nair')
+  // a receipt saved before v12 (no financier on the row) still belongs to its agreement's financier
+  db.prepare('update payments set agent_id=null where id=?').run(r2)
+  ok('EMI Receipt: financier stored (the agreement\'s own; a direct agreement may name one); Cash / Bank Account / GPay with bank and reference kept; wrong financier refused')
+
+  // Other Transaction / Settlement: new modes and the transaction reference
+  const ot = H['fintxn:saveOther']({ description: 'Commission', txn_date: '2026-03-10', amount: 200000, direction: 'Credit', mode: 'GPay', bank_account_id: bank.id, txn_ref: 'GP-1', agent_id: finA, client_token: 'a1' })
+  fails(() => H['fintxn:saveOther']({ description: 'Again', txn_date: '2026-03-11', amount: 1, direction: 'Credit', mode: 'GPay', bank_account_id: bank.id, txn_ref: 'GP-1', agent_id: finA, client_token: 'a2' }), /reference is already recorded on OT-000001/)
+  fails(() => H['fintxn:saveOther']({ description: 'x', amount: 100, direction: 'Debit', mode: 'Bank Account', agent_id: finA }), /Select the bank account/)
+  const od = H['fintxn:saveOther']({ description: 'Paid to financier', txn_date: '2026-04-10', amount: 150000, direction: 'Debit', mode: 'Bank Account', bank_account_id: bank.id, agent_id: finA, client_token: 'a3' })
+  const st = H['fintxn:saveSettlement']({ vehicle_id: v.id, amount: 400000, txn_date: '2026-05-02', mode: 'GPay', account: 'By Account', bank_account_id: bank.id, txn_ref: 'GP-SET-9', agent_id: finA, client_token: 's1' })
+  assert.deepEqual(Object.values(db.prepare('select mode, txn_ref from financier_txns where id=?').get(st.id)), ['GPay', 'GP-SET-9'])
+  assert.equal(H['fintxn:list']({ kind: 'other' }).find((t) => t.id === ot.id).txn_ref, 'GP-1')
+  ok('Other Transaction / Settlement: Cash / Bank Account / GPay; transaction reference stored, shown and never reused for the same mode')
+
+  // Financial Ledger: all four sources, itemised, with mode and references
+  const L = H['financier:ledger']({ agent_id: finA, from: '2026-01-01', to: '2026-05-31' })
+  const row = (type) => L.entries.filter((e) => e.type === type).map((e) => [e.date, e.customer_name, e.reg_no, e.mode, e.bank_name, e.txn_ref, e.debit, e.credit])
+  assert.deepEqual(row('Finance Disbursement'), [['2026-02-01', 'Ravi Hirer', 'KL07FL0001', 'Bank Account', bankName, '', 5000000, 0]])
+  assert.deepEqual(row('Customer Receipt'), [['2026-03-05', 'Ravi Hirer', 'KL07FL0001', 'GPay', bankName, 'GPAY-778899', 0, 500000], ['2026-04-05', 'Ravi Hirer', 'KL07FL0001', 'Bank Account', bankName, 'UTR123', 0, 300000]])
+  assert.deepEqual(row('Settlement'), [['2026-05-02', 'Ravi Hirer', 'KL07FL0001', 'GPay', bankName, 'GP-SET-9', 0, 400000]])
+  assert.deepEqual(row('Other Transaction').map((x) => [x[3], x[5], x[6], x[7]]), [['GPay', 'GP-1', 0, 200000], ['Bank Account', '', 150000, 0]])
+  assert.deepEqual([L.opening, L.total_receipts, L.total_settlements, L.other_credits, L.total_credit, L.total_debit, L.closing], [0, 800000, 400000, 200000, 1400000, 5150000, -3750000])
+  assert.equal(L.closing, L.opening + L.total_credit - L.total_debit)
+  const B = H['financier:ledger']({ agent_id: finB, from: '2026-01-01', to: '2026-05-31' })
+  assert.deepEqual(B.entries.map((e) => [e.type, e.credit]), [['Customer Receipt', 100000]], 'direct agreement: only the receipt that named this financier; its disbursement and the unassigned receipt belong to no financier')
+  // carry forward: each period opens with the previous period's closing balance, computed from the history (nothing stored)
+  const P = [['2026-01-01', '2026-02-28'], ['2026-03-01', '2026-03-31'], ['2026-04-01', '2026-04-30'], ['2026-05-01', '2026-05-31']].map(([from, to]) => H['financier:ledger']({ agent_id: finA, from, to }))
+  for (let i = 1; i < P.length; i++) assert.equal(P[i].opening, P[i - 1].closing, `period ${i + 1} opens with period ${i} closing`)
+  assert.deepEqual(P.map((p) => p.closing), [-5000000, -4300000, -4150000, -3750000])
+  assert.equal(P.at(-1).closing, L.closing)
+  assert.equal(P.reduce((s, p) => s + p.entries.length, 0), L.entries.length, 'split periods hold every entry exactly once')
+  const counts = [n('financier_txns'), n('journal_entries'), n('payments')]
+  H['financier:ledger']({ agent_id: finA, from: '2026-03-01', to: '2026-05-31' })
+  assert.deepEqual([n('financier_txns'), n('journal_entries'), n('payments')], counts, 'generating a report writes nothing')
+  integrity(H); assert.equal(db.pragma('foreign_key_check').length, 0)
+  ok('Financial Ledger: receipts, agreements, other transactions and settlements of the selected financier with mode / reference; totals reconcile; balance carries forward across periods; generating writes nothing')
+}
+{ // v11 -> v12 migration: payments.agent_id and financier_txns.txn_ref added; existing rows unchanged
+  const { migrate } = await import('./.t/migrations.js')
+  const { handlers: H, db } = fresh()
+  const c = H['customers:save']({ name: 'Old Owner', mobile: '9000077777', address: 'A' }).id
+  const fin = H['agents:save']({ name: 'Old Financier', mobile: '9000066666' }).id
+  const vv = H['vehicles:save']({ customer_id: c, reg_no: 'KL01V12', make_model: 'Hero Honda', vehicle_type: 'Two Wheeler', agreement: { agreement_date: '2026-02-01', agent_id: fin, finance_amount: 100000, emi_amount: 10000, emi_count: 12, total_payable: 120000, start_date: '2026-03-01', disbursed_from: 'cash' } })
+  H['payments:record']({ agreement_id: vv.agreement_id, amount: 10000, payment_date: '2026-03-01', mode: 'Cash' })
+  H['fintxn:saveOther']({ description: 'Old entry', txn_date: '2026-03-02', amount: 5000, direction: 'Credit', mode: 'Cash', agent_id: fin })
+  // a v11 receipt has no financier on the row (SQLite cannot drop a foreign-key column, so it is cleared instead)
+  db.exec('UPDATE payments SET agent_id=NULL; DROP INDEX ix_payment_agent; ALTER TABLE financier_txns DROP COLUMN txn_ref'); db.pragma('user_version = 11')
+  const before = { p: db.prepare('select * from payments').all(), t: db.prepare('select * from financier_txns').all() }
+  migrate(db)
+  const strip = (rows, k) => rows.map((x) => { const y = { ...x }; delete y[k]; return y })
+  assert.deepEqual(db.prepare('select * from payments').all(), before.p, 'old receipts are not rewritten')
+  assert.deepEqual(strip(db.prepare('select * from financier_txns').all(), 'txn_ref'), before.t)
+  assert.ok(db.prepare(`select 1 from sqlite_master where name='ix_payment_agent'`).get() && db.prepare('select * from financier_txns').all().every((t) => t.txn_ref === ''))
+  assert.deepEqual(H['financier:ledger']({ agent_id: fin, from: '2026-01-01', to: '2026-12-31' }).entries.map((e) => e.type), ['Finance Disbursement', 'Customer Receipt', 'Other Transaction'], 'old receipts still reach their financier through the agreement')
+  assert.equal(db.pragma('user_version', { simple: true }), 12); migrate(db)
+  integrity(H)
+  ok('v12 migration: purely additive; existing receipts and entries unchanged and still in the right ledger; re-run is a no-op')
+}
+{ // EMI Receipt: Save checks the payment; the saved receipt carries real numbers and balances
+  const { handlers: H, db } = fresh()
+  const n = (t) => db.prepare(`select count(*) c from ${t}`).get().c
+  const c = H['customers:save']({ name: 'Preview Customer', mobile: '9000012345', address: '12, Market Road' }).id
+  const fin = H['agents:save']({ name: 'Preview Financier', mobile: '9000054321' }).id
+  const vv = H['vehicles:save']({ customer_id: c, reg_no: 'KL05PR0001', make: 'Bajaj', model: 'Pulsar', make_model: 'Bajaj Pulsar', vehicle_type: 'Two Wheeler',
+    agreement: { agreement_date: '2026-02-01', agent_id: fin, finance_amount: 100000, emi_amount: 10000, emi_count: 12, total_payable: 120000, start_date: '2026-03-01', disbursed_from: 'cash' } })
+  const snap = () => [n('payments'), n('payment_allocations'), n('journal_entries'), n('journal_lines'), n('audit_log')]
+  const before = snap()
+  // Save checks the entered payment; nothing is written when it is refused
+  fails(() => H['payments:record']({ agreement_id: vv.agreement_id, amount: 500000, payment_date: '2026-03-05', mode: 'Cash' }), /exceeds the outstanding/)
+  fails(() => H['payments:record']({ agreement_id: vv.agreement_id, amount: 100, payment_date: '2999-01-01', mode: 'Cash' }), /future/)
+  fails(() => H['payments:record']({ agreement_id: vv.agreement_id, amount: 100, payment_date: '2026-03-05', mode: 'Cash', agent_id: H['agents:save']({ name: 'Other F', mobile: '9000011111' }).id }), /own financier/)
+  assert.deepEqual(snap(), before, 'a refused payment creates no payment, allocation, posting or audit entry')
+  // save: a real receipt number; a repeat click (same token) is the same receipt
+  const r = H['payments:record']({ agreement_id: vv.agreement_id, amount: 15000, payment_date: '2026-03-05', mode: 'Cash', txn_ref: 'CASH-PV-1', client_token: 'pv-tok' })
+  assert.equal(H['payments:record']({ agreement_id: vv.agreement_id, amount: 15000, payment_date: '2026-03-05', mode: 'Cash', txn_ref: 'CASH-PV-1', client_token: 'pv-tok' }).duplicate, true)
+  assert.equal(n('payments'), 1)
+  const d1 = H['payments:receipt']({ id: r.id })
+  assert.match(d1.payment.receipt_no, /^RCP-\d{6}$/)
+  assert.deepEqual([d1.payment.customer_name, d1.payment.reg_no, d1.payment.make, d1.payment.model, d1.payment.agent_name, d1.payment.customer_address, d1.payment.agreement_date, d1.payment.txn_ref],
+    ['Preview Customer', 'KL05PR0001', 'Bajaj', 'Pulsar', 'Preview Financier', '12, Market Road', '2026-02-01', 'CASH-PV-1'])
+  assert.deepEqual(d1.allocations.map((a) => [a.emi_no, a.amount]), [[1, 10000], [2, 5000]])
+  assert.deepEqual(d1.balance, { outstanding_before: 120000, outstanding_after: 105000 })
+  assert.ok(!('aadhaar' in d1.payment) && !JSON.stringify(d1).includes('aadhaar_hash'), 'only the last four Aadhaar digits ever reach a receipt')
+  // a later receipt does not change what an earlier receipt printed; a voided receipt shows no balance
+  const r2 = H['payments:record']({ agreement_id: vv.agreement_id, amount: 20000, payment_date: '2026-04-05', mode: 'Cash' })
+  assert.deepEqual(H['payments:receipt']({ id: r.id }).balance, { outstanding_before: 120000, outstanding_after: 105000 })
+  assert.deepEqual(H['payments:receipt']({ id: r2.id }).balance, { outstanding_before: 105000, outstanding_after: 85000 })
+  assert.notEqual(H['payments:receipt']({ id: r2.id }).payment.receipt_no, d1.payment.receipt_no)
+  H['payments:void']({ id: r2.id, reason: 'entered twice' })
+  assert.equal(H['payments:receipt']({ id: r2.id }).balance, null)
+  integrity(H)
+  ok('EMI Receipt: Save checks the payment first and gives a receipt with a unique number built from the real agreement; balances are as at each receipt')
+}
+{ // Financier Ledger register remarks and the Vehicle Finance Agreement document data (both read-only)
+  const { handlers: H, db } = fresh()
+  const n = (t) => db.prepare(`select count(*) c from ${t}`).get().c
+  const c = H['customers:save']({ name: 'Doc Hirer', mobile: '9000033333', address: 'Ward 4, Thrissur' }).id
+  const gc = H['customers:save']({ name: 'Doc Guarantor', mobile: '9000044444', address: 'Ward 9, Thrissur' }).id
+  const fin = H['agents:save']({ name: 'Doc Financier', mobile: '9000055555', company: 'Doc Finance Pvt Ltd', address: 'MG Road' }).id
+  const other = H['agents:save']({ name: 'Someone Else', mobile: '9000066667' }).id
+  const v = H['vehicles:save']({ customer_id: c, reg_no: 'KL08DC0001', make: 'Tata', model: 'Ace', make_model: 'Tata Ace', vehicle_type: 'Goods Carrier', chassis_no: 'CH123', engine_no: 'EN456', colour: 'White',
+    rc_owner: 'Doc Hirer', rc_endorsed: 'Yes', insurance_from: '2026-02-01', insurance_to: '2027-01-31',
+    agreement: { agreement_date: '2026-02-01', agent_id: fin, guarantor_customer_id: gc, finance_amount: 100000, emi_amount: 12000, emi_count: 10, total_payable: 120000, start_date: '2026-03-01', disbursed_from: 'cash', notes: 'Second-hand vehicle' } })
+  const v2 = H['vehicles:save']({ customer_id: c, reg_no: 'KL08DC0002', make_model: 'Bajaj RE', vehicle_type: 'Three Wheeler',
+    agreement: { agreement_date: '2026-02-03', agent_id: other, finance_amount: 50000, emi_amount: 6000, emi_count: 10, total_payable: 60000, start_date: '2026-03-03', disbursed_from: 'cash' } })
+  const r = H['payments:record']({ agreement_id: v.agreement_id, amount: 12000, payment_date: '2026-03-01', mode: 'Cash', txn_ref: 'C-77' })
+  H['payments:record']({ agreement_id: v2.agreement_id, amount: 6000, payment_date: '2026-03-03', mode: 'Cash' })
+  H['fintxn:saveSettlement']({ vehicle_id: v.id, amount: 5000, txn_date: '2026-03-10', mode: 'Cash', account: 'Cash', agent_id: fin })
+  H['fintxn:saveOther']({ description: 'Paid to financier', txn_date: '2026-03-12', amount: 3000, direction: 'Debit', mode: 'Cash', agent_id: fin })
+  const before = [n('payments'), n('journal_entries'), n('financier_txns'), n('audit_log')]
+  const L = H['financier:ledger']({ agent_id: fin, from: '2026-01-01', to: '2026-03-31' })
+  const file = 'MK ' + String(db.prepare('select file_no from finance_agreements where id=?').get(v.agreement_id).file_no).padStart(4, '0')
+  const rcp = H['payments:receipt']({ id: r.id }).payment.receipt_no
+  assert.deepEqual(L.entries.map((e) => [e.date, e.reg_no, e.credit, e.debit, e.remarks]), [
+    ['2026-02-01', 'KL08DC0001', 0, 100000, `Finance Disbursement · ${file} · Doc Hirer`],
+    ['2026-03-01', 'KL08DC0001', 12000, 0, `EMI Receipt · ${rcp} · ${file} · Cash · Ref C-77`],
+    ['2026-03-10', 'KL08DC0001', 5000, 0, `Settlement · ST-000001 · ${file} · Cash`],
+    ['2026-03-12', '', 0, 3000, 'Other Debit · OT-000001 · Paid to financier · Cash'],
+  ], 'only this financier\'s entries, chronological, with vehicle numbers and remarks')
+  assert.equal(L.closing, L.opening + L.total_credit - L.total_debit)
+  assert.equal(H['financier:ledger']({ agent_id: fin, from: '2026-03-05', to: '2026-03-31' }).opening, H['financier:ledger']({ agent_id: fin, from: '2026-01-01', to: '2026-03-04' }).closing, 'carried forward')
+  const D = H['agreements:document']({ agreement_id: v.agreement_id })
+  assert.deepEqual([D.file_no != null, D.reg_no, D.make, D.model, D.chassis_no, D.engine_no, D.colour, D.vehicle_type, D.rc_owner, D.rc_endorsed, D.insurance_from, D.insurance_to],
+    [true, 'KL08DC0001', 'Tata', 'Ace', 'CH123', 'EN456', 'White', 'Goods Carrier', 'Doc Hirer', 'Yes', '2026-02-01', '2027-01-31'])
+  assert.deepEqual([D.hirer.name, D.guarantor.name, D.financier.name, D.financier.company, D.finance_amount, D.emi_amount, D.emi_count, D.total_payable, D.agreement_notes],
+    ['Doc Hirer', 'Doc Guarantor', 'Doc Financier', 'Doc Finance Pvt Ltd', 100000, 12000, 10, 120000, 'Second-hand vehicle'])
+  assert.ok(!('aadhaar_hash' in D.hirer) && !('aadhaar_hash' in D.guarantor), 'no Aadhaar fingerprint in the document data')
+  assert.ok(D.settings && Array.isArray(D.info))
+  assert.deepEqual([n('payments'), n('journal_entries'), n('financier_txns'), n('audit_log')], before, 'generating the ledger and the agreement document writes nothing')
+  integrity(H)
+  ok('Financier Ledger register: four sources, this financier only, vehicle numbers and remarks with receipt / file / reference; Agreement document: saved vehicle, hirer, guarantor, financier, finance and RTO data; both read-only')
+}
+{ // Vehicle: chassis / engine number, RC owner name, RC with and the four from / expiry date pairs
+  const V = await import('./.t/validate.mjs')
+  const { handlers: H, db } = fresh()
+  const c = H['customers:save']({ name: 'Rule Hirer', mobile: '9000077771', address: 'A' }).id
+  const base = (x = {}) => ({ customer_id: c, reg_no: 'KL09RV0001', make: 'Honda', model: 'Shine', vehicle_type: 'Two Wheeler', colour: 'Red', registration_date: '2026-01-01', chassis_no: 'ME4JC651KH7000001', engine_no: 'JC65E7000001', ...x })
+  // shared rules (the form and the backend use the same ones)
+  assert.equal(V.toVehicleId('me4jc651'), 'ME4JC651')
+  for (const ok_ of ['ME4JC651KH7000001', 'MBLHA10', 'A1', '12345']) assert.equal(V.validateVehicleId(ok_, { label: 'Chassis number' }), null, ok_)
+  for (const bad of ['ME4 JC651', 'ME4-JC651', 'ME4/1', 'ABC#1', 'ÄB1']) assert.match(V.validateVehicleId(bad, { label: 'Chassis number' }), /only letters A–Z and digits 0–9/, bad)
+  for (const ok_ of ['Ravi Kumar', 'R K Nair', 'ravi kumar nair', 'ANIL']) assert.equal(V.validateRcOwner(ok_), null, ok_)
+  for (const bad of ['Ravi2', 'Ravi.K', 'Ravi@Kumar', 'O\'Neil', 'Ravi-Kumar', 'രവി'])
+    assert.equal(V.validateRcOwner(bad), 'RC owner name: only alphabetic characters and spaces are allowed.', bad)
+  // typing or pasting: anything but A–Z, a–z and spaces is dropped before it reaches the field
+  assert.equal(V.stripRcOwner('Ravi2 Kumar!'), 'Ravi Kumar'); assert.equal(V.stripRcOwner('12345'), ''); assert.equal(V.stripRcOwner('R.K. Nair'), 'RK Nair')
+  for (const ok_ of ['Office locker', 'Bank / Branch-2, Thrissur', 'HDFC 1234']) assert.equal(V.validateRcWith(ok_), null, ok_)
+  for (const bad of ['Locker #2', 'Bank (main)', 'A&B', 'x.y', 'a_b']) assert.match(V.validateRcWith(bad), /letters, digits, spaces and \/ - ,/, bad)
+  assert.equal(V.validateDateRange('2026-05-01', '2026-05-01', 'Insurance'), null, 'same day allowed')
+  assert.equal(V.validateDateRange('2026-05-01', '', 'Insurance'), null); assert.equal(V.validateDateRange('', '2026-04-01', 'Insurance'), null)
+  assert.match(V.validateDateRange('2026-05-02', '2026-05-01', 'Tax'), /^Tax: expiry date cannot be earlier than the from date/)
+  // backend: new vehicles
+  const n0 = db.prepare('select count(*) c from vehicles').get().c
+  fails(() => H['vehicles:save'](base({ chassis_no: 'ME4 JC651' })), /Chassis number: only letters/)
+  fails(() => H['vehicles:save'](base({ chassis_no: 'ME4-JC651' })), /Chassis number: only letters/)
+  fails(() => H['vehicles:save'](base({ engine_no: 'JC65/E7' })), /Engine number: only letters/)
+  fails(() => H['vehicles:save'](base({ rc_owner: 'Ravi 2' })), /RC owner name: only alphabetic/)
+  fails(() => H['vehicles:save'](base({ rc_owner: 'Ravi.K' })), /RC owner name: only alphabetic/)
+  fails(() => H['vehicles:save'](base({ rc_with: 'Locker #2' })), /RC with: only letters, digits/)
+  for (const [k, label] of [['insurance', 'Insurance'], ['pollution', 'Pollution'], ['tax', 'Tax'], ['permit', 'Permit']])
+    fails(() => H['vehicles:save'](base({ [k + '_from']: '2026-06-02', [k + '_to']: '2026-06-01' })), new RegExp(`^${label}: expiry date cannot be earlier`))
+  assert.equal(db.prepare('select count(*) c from vehicles').get().c, n0, 'nothing saved when a rule fails')
+  const id = H['vehicles:save'](base({ chassis_no: 'me4jc651kh7000001', engine_no: 'jc65e7000001', rc_owner: '  Ravi   Kumar ', rc_with: 'Bank / Branch-2, Thrissur',
+    insurance_from: '2026-06-01', insurance_to: '2026-06-01', pollution_from: '2026-06-01', pollution_to: '', tax_from: '', tax_to: '2027-03-31', permit_from: '2026-01-01', permit_to: '2030-12-31' })).id
+  const row = db.prepare('select * from vehicles where id=?').get(id)
+  assert.deepEqual([row.chassis_no, row.engine_no, row.rc_owner, row.rc_with, row.insurance_to, row.tax_to], ['ME4JC651KH7000001', 'JC65E7000001', 'Ravi Kumar', 'Bank / Branch-2, Thrissur', '2026-06-01', '2027-03-31'],
+    'lowercase uppercased; equal dates and half-filled pairs accepted')
+  // editing: a bad expiry or a newly typed bad value is refused; the stored record is left as it was
+  fails(() => H['vehicles:save'](base({ id, chassis_no: row.chassis_no, engine_no: row.engine_no, tax_from: '2027-04-01', tax_to: '2027-03-31' })), /^Tax: expiry/)
+  fails(() => H['vehicles:save'](base({ id, chassis_no: 'ME4JC651KH7000001X!', engine_no: row.engine_no })), /Chassis number: only letters/)
+  assert.deepEqual(db.prepare('select * from vehicles where id=?').get(id), row)
+  // a value saved before these rules (here put in directly) may be kept unchanged when the record is edited, but not changed into another bad value
+  db.prepare(`update vehicles set chassis_no='OLD-CH 77', engine_no='EN/77', rc_owner='R.K. Nair', rc_with='Locker #2' where id=?`).run(id)
+  H['vehicles:save'](base({ id, chassis_no: 'OLD-CH 77', engine_no: 'EN/77', rc_owner: 'R.K. Nair', rc_with: 'Locker #2', colour: 'Blue' }))
+  assert.deepEqual(Object.values(db.prepare('select chassis_no, engine_no, rc_owner, rc_with, colour from vehicles where id=?').get(id)), ['OLD-CH 77', 'EN/77', 'R.K. Nair', 'Locker #2', 'Blue'], 'existing values kept, other edits saved')
+  fails(() => H['vehicles:save'](base({ id, chassis_no: 'OLD-CH 78', engine_no: 'EN/77' })), /Chassis number: only letters/)
+  fails(() => H['vehicles:save'](base({ id, chassis_no: 'OLD-CH 77', engine_no: 'EN/77', rc_with: 'Locker #3' })), /RC with: only letters/)
+  ok('Vehicle rules: chassis / engine number A–Z 0–9 (uppercased, any length), RC owner name letters and spaces, RC with letters / digits / spaces / - ,; each expiry on or after its from date; new and edited records; older values kept when unchanged')
 }
 console.log('ALL PASSED')

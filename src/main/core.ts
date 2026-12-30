@@ -4,7 +4,7 @@ import type Database from 'better-sqlite3'
 import { createHash, scryptSync } from 'node:crypto'
 import { createAccounting } from './accounting'
 import { LATEST_VERSION, V3_COLUMNS, V4_COLUMNS, V6_COLUMNS, V9_VEHICLE_COLUMNS, migrate } from './migrations'
-import { finalProblem, normalizeName, validateAadhaar, type Rule } from '../shared/validate'
+import { finalProblem, normalizeName, validateAadhaar, validateDateRange, validateRcOwner, validateRcWith, validateVehicleId, VEHICLE_FORM_CATEGORIES, type Rule } from '../shared/validate'
 import { UserError, fail, isDate, pad, reqDate, today } from './util'
 
 export { UserError, today }
@@ -14,7 +14,9 @@ type Row = Record<string, any>
 
 // 'Bank' is what EMI Receipt sends now (payment mode = Cash or one of the bank accounts set up in Accounts); the other
 // values stay valid so older receipts and callers keep working
-export const PAYMENT_MODES = ['Cash', 'Bank', 'UPI', 'Bank Transfer', 'Cheque', 'Card', 'Other'] as const
+// v12: the screens offer Cash, Bank Account and GPay (NEW_PAYMENT_MODES); every older value stays valid for stored records
+export const PAYMENT_MODES = ['Cash', 'Bank', 'UPI', 'Bank Transfer', 'Cheque', 'Card', 'Other', 'Bank Account', 'GPay'] as const
+export const NEW_PAYMENT_MODES = ['Cash', 'Bank Account', 'GPay'] as const
 export const VEHICLE_CATEGORIES = ['Two Wheeler', 'Car', 'Commercial', 'Other'] as const
 export const REQUIRED_TABLES = ['customers', 'vehicles', 'finance_agreements', 'emi_schedule', 'payments', 'cash_transactions', 'business_settings']
 
@@ -172,7 +174,7 @@ export function createCore(db: DB) {
 
   const vehicleRows = (where: string, params: any[]) =>
     all(
-      `SELECT v.id vehicle_id, v.vehicle_code, v.customer_id, v.reg_no, v.make_model, v.vehicle_type, v.status vehicle_status, v.catalogue_id, v.chassis_no, v.engine_no, v.registration_date, v.rc_number, v.rc_owner, v.rc_details, v.colour,
+      `SELECT v.id vehicle_id, v.vehicle_code, v.customer_id, v.reg_no, v.make_model, v.make, v.model, v.vehicle_type, v.status vehicle_status, v.catalogue_id, v.chassis_no, v.engine_no, v.registration_date, v.rc_number, v.rc_owner, v.rc_details, v.colour,
         c.name customer_name, c.customer_code, c.mobile customer_mobile,
         a.id agreement_id, a.agreement_no, a.agreement_date, a.agent_id, ag.name agent_name, a.finance_company, a.finance_amount, a.down_payment, a.interest_rate, a.interest_amount, a.additional_charges,
         a.total_payable, a.emi_amount, a.emi_count, a.start_date, a.due_day, a.status finance_status, a.legacy, a.cutover_date, a.notes agreement_notes,
@@ -415,9 +417,10 @@ export function createCore(db: DB) {
   h['customers:restore'] = (p) => { run(`UPDATE customers SET status='active' WHERE id=?`, p.id); return { ok: true } }
 
   // ===== Financiers (stored in the "agents" table; IDs and agreement links unchanged) =====
-  // The Financier Master edits only name, mobile, alternate mobile and one free-text address.
+  // The Financier Master edits company, name, mobile, alternate mobile and one free-text address.
   // Older columns (type, email, city, district, PIN, notes) are kept in the database untouched.
   const cleanAgent = (p: any) => ({
+    company: str(p.company, 'Financier company', { required: false, max: 120 }),
     name: checked('name', p.name, 'Financier name', true), mobile: cleanMobile(p.mobile, 'Mobile number', true),
     alt_contact: cleanMobile(p.alt_contact, 'Alternate mobile number', false), address: str(p.address, 'Address', { required: false, max: 600 }),
   })
@@ -425,7 +428,7 @@ export function createCore(db: DB) {
     const q = str(p?.search, 'search', { required: false })
     const params: any[] = []
     let where = p?.includeInactive ? 'WHERE 1=1' : `WHERE a.status='active'`
-    if (q) { where += ` AND (a.name LIKE ? ESCAPE '\\' OR a.mobile LIKE ? ESCAPE '\\' OR a.alt_contact LIKE ? ESCAPE '\\' OR a.agent_code LIKE ? ESCAPE '\\' OR a.address LIKE ? ESCAPE '\\')`; params.push(like(q), like(q), like(q), like(q), like(q)) }
+    if (q) { where += ` AND (a.name LIKE ? ESCAPE '\\' OR a.mobile LIKE ? ESCAPE '\\' OR a.alt_contact LIKE ? ESCAPE '\\' OR a.agent_code LIKE ? ESCAPE '\\' OR a.address LIKE ? ESCAPE '\\' OR a.company LIKE ? ESCAPE '\\')`; params.push(like(q), like(q), like(q), like(q), like(q), like(q)) }
     return all(`SELECT a.*, (SELECT COUNT(*) FROM finance_agreements g WHERE g.agent_id=a.id) agreements FROM agents a ${where} ORDER BY a.name`, ...params)
   }
   h['agents:get'] = (p) => {
@@ -437,13 +440,13 @@ export function createCore(db: DB) {
     return tx(() => {
       if (p.id) {
         get('SELECT id FROM agents WHERE id=?', p.id) ?? fail('Financier not found')
-        run(`UPDATE agents SET name=?, mobile=?, alt_contact=?, address=? WHERE id=?`, a.name, a.mobile, a.alt_contact, a.address, p.id)
+        run(`UPDATE agents SET company=COALESCE(?, company), name=?, mobile=?, alt_contact=?, address=? WHERE id=?`, 'company' in p ? a.company : null, a.name, a.mobile, a.alt_contact, a.address, p.id)
         return { id: p.id }
       }
       const dup = get(`SELECT agent_code FROM agents WHERE name=? COLLATE NOCASE AND mobile=? AND status='active'`, a.name, a.mobile)
       if (dup && !p.confirmDuplicate) fail(`CONFIRM:A financier with the same name and mobile already exists (${dup.agent_code}). Add anyway?`)
       const notes = str(p.notes, 'Notes', { required: false, max: 500 }) // set only by Import
-      const r = run(`INSERT INTO agents(name,mobile,alt_contact,address,notes) VALUES(?,?,?,?,?)`, a.name, a.mobile, a.alt_contact, a.address, notes)
+      const r = run(`INSERT INTO agents(company,name,mobile,alt_contact,address,notes) VALUES(?,?,?,?,?,?)`, a.company, a.name, a.mobile, a.alt_contact, a.address, notes)
       const id = Number(r.lastInsertRowid)
       run('UPDATE agents SET agent_code=? WHERE id=?', 'AGT-' + pad(id, 4), id)
       return { id }
@@ -554,6 +557,9 @@ export function createCore(db: DB) {
     const financier = base.agent_id ? get('SELECT * FROM agents WHERE id=?', base.agent_id) : null
     return { ...base, receipts, transactions, hirer, guarantor, financier }
   }
+  /** Finance Agreement document: the saved agreement exactly as Agreement Listing shows it, plus the company details
+   *  for the letterhead. Read-only. */
+  h['agreements:document'] = (p) => ({ ...h['agreements:view'](p), settings: settingsAll(), info: companyInfo() })
   /** Finance Agreement → Notepad: the agreement's own notes field (same field as Notes in the agreement form) */
   h['agreements:setNotes'] = (p) => {
     const notes = str(p?.notes, 'Notes', { required: false, max: 500 })
@@ -566,6 +572,7 @@ export function createCore(db: DB) {
     })
   }
 
+  const VEHICLE_FORM = 'add_vehicle_finance'
   const cleanVehicle = (p: any, vehicleId?: number) => {
     const customer_id = p.customer_id
     get(`SELECT id FROM customers WHERE id=? AND status='active'`, customer_id) ?? fail('Select an existing active customer')
@@ -573,31 +580,64 @@ export function createCore(db: DB) {
     const chassis_no = upperId(p.chassis_no, 'Chassis number'), engine_no = upperId(p.engine_no, 'Engine number')
     let catalogue_id: number | null = null, cat: Row | undefined
     if (p.catalogue_id) { cat = get('SELECT * FROM vehicle_catalogue WHERE id=?', p.catalogue_id) ?? fail('Catalogue entry not found'); catalogue_id = cat!.id }
-    const make_model = str(p.make_model || (cat ? `${cat.manufacturer} ${cat.model}${cat.variant ? ' ' + cat.variant : ''}` : ''), 'Make and model', { max: 120 })
+    // Add Vehicle & Finance form (v10): Make and Model are separate, and every Vehicle-tab field is mandatory.
+    // Other callers (Import, older code) still send the combined make_model and keep their earlier rules.
+    const strict = p.workflow === VEHICLE_FORM
+    const old = vehicleId ? get('SELECT * FROM vehicles WHERE id=?', vehicleId) : undefined
+    let make = '', model = '', make_model: string
+    if (strict || 'make' in p || 'model' in p) {
+      make = str(p.make, 'Make', { max: 60 }); model = str(p.model, 'Model', { max: 60 })
+      make_model = `${make} ${model}`
+    } else {
+      make_model = str(p.make_model || (cat ? `${cat.manufacturer} ${cat.model}${cat.variant ? ' ' + cat.variant : ''}` : ''), 'Make and model', { max: 120 })
+      if (old && old.make_model === make_model) { make = old.make ?? ''; model = old.model ?? '' } // unchanged: keep the separate parts
+    }
     const vehicle_type = str(p.vehicle_type || cat?.category, 'Vehicle type', { max: 40 })
     const registration_date = p.registration_date ? reqDate(p.registration_date, 'Registration date') : null
     if (registration_date && registration_date > today()) fail('Registration date cannot be in the future')
+    if (strict) {
+      if (!(VEHICLE_FORM_CATEGORIES as readonly string[]).includes(vehicle_type)) fail(`Vehicle category must be one of: ${VEHICLE_FORM_CATEGORIES.join(', ')}`)
+      if (!chassis_no) fail('Chassis number is required')
+      if (!engine_no) fail('Engine number is required')
+      if (!String(p.colour ?? '').trim()) fail('Colour is required')
+      if (!registration_date) fail('Registration date is required')
+    }
+    // A new or changed chassis / engine number, RC owner name or RC with must follow the current rules; a value stored
+    // before these rules and sent back unchanged is accepted, so older records can still be edited (and are never altered).
+    const changed = (k: string, val: string) => !old || String(old[k] ?? '') !== val
+    const mustPass = (k: string, val: string, problem: (x: string) => string | null) => { if (val && changed(k, val)) { const m = problem(val); if (m) fail(m) } }
+    mustPass('chassis_no', chassis_no, (x) => validateVehicleId(x, { label: 'Chassis number' }))
+    mustPass('engine_no', engine_no, (x) => validateVehicleId(x, { label: 'Engine number' }))
     const self = vehicleId ?? 0
     if (get(`SELECT id FROM vehicles WHERE reg_no=? AND status='active' AND id<>?`, reg_no, self)) fail('Another active vehicle already uses this registration number')
     if (chassis_no && get(`SELECT id FROM vehicles WHERE chassis_no=? AND status='active' AND id<>?`, chassis_no, self)) fail('Another active vehicle already uses this chassis number')
     if (engine_no && get(`SELECT id FROM vehicles WHERE engine_no=? AND status='active' AND id<>?`, engine_no, self)) fail('Another active vehicle already uses this engine number')
     // RTO / Insurance (all optional). A key the caller does not send keeps the stored value, so older callers
     // (and the RC number, which is no longer edited on screen) are never blanked.
-    const old = vehicleId ? get('SELECT * FROM vehicles WHERE id=?', vehicleId) : undefined
     const keep = (k: string, clean: () => string) => (k in p ? clean() : (old?.[k] ?? ''))
     const optDate = (k: string, label: string) => keep(k, () => (p[k] ? reqDate(p[k], label) : ''))
     const rto = {
       rc_endorsed: keep('rc_endorsed', () => { const x = String(p.rc_endorsed ?? ''); if (!['', 'Yes', 'No'].includes(x)) fail('RC endorsed must be Yes or No'); return x }),
-      rc_with: keep('rc_with', () => str(p.rc_with, 'RC with', { required: false, max: 200 })),
+      rc_with: keep('rc_with', () => { const x = str(p.rc_with, 'RC with', { required: false, max: 200 }); mustPass('rc_with', x, (y) => validateRcWith(y, { label: 'RC with' })); return x }),
       insurance_from: optDate('insurance_from', 'Insurance from date'), insurance_to: optDate('insurance_to', 'Insurance expiry date'),
       pollution_from: optDate('pollution_from', 'Pollution from date'), pollution_to: optDate('pollution_to', 'Pollution expiry date'),
       tax_from: optDate('tax_from', 'Tax from date'), tax_to: optDate('tax_to', 'Tax expiry date'),
       permit_from: optDate('permit_from', 'Permit from date'), permit_to: optDate('permit_to', 'Permit expiry date'),
     }
+    // each from / expiry pair the caller sends: the expiry may equal the from date but not come before it (empty = not checked)
+    for (const [k, label] of [['insurance', 'Insurance'], ['pollution', 'Pollution'], ['tax', 'Tax'], ['permit', 'Permit']]) {
+      if (!(k + '_from' in p) && !(k + '_to' in p)) continue
+      const m = validateDateRange((rto as Record<string, string>)[k + '_from'], (rto as Record<string, string>)[k + '_to'], label)
+      if (m) fail(m)
+    }
+    const rcOwner = keep('rc_owner', () => {
+      const x = normalizeName(str(p.rc_owner, 'RC owner name', { required: false, max: 100 }))
+      mustPass('rc_owner', x, (y) => validateRcOwner(y)); return x
+    })
     return {
-      customer_id, reg_no, chassis_no, engine_no, catalogue_id, make_model, vehicle_type, registration_date,
+      customer_id, reg_no, chassis_no, engine_no, catalogue_id, make_model, make, model, vehicle_type, registration_date, strict,
       rc_number: keep('rc_number', () => str(p.rc_number, 'RC number', { required: false, max: 40 })),
-      rc_owner: keep('rc_owner', () => str(p.rc_owner, 'RC owner name', { required: false, max: 100 })), rc_details: keep('rc_details', () => str(p.rc_details, 'RC details', { required: false, max: 500 })),
+      rc_owner: rcOwner, rc_details: keep('rc_details', () => str(p.rc_details, 'RC details', { required: false, max: 500 })),
       colour: str(p.colour, 'Colour', { required: false, max: 40 }), rto,
     }
   }
@@ -724,11 +764,19 @@ export function createCore(db: DB) {
         run('UPDATE vehicles SET vehicle_code=? WHERE id=?', 'VEH-' + pad(vid, 4), vid)
       }
       run(`UPDATE vehicles SET ${V9_VEHICLE_COLUMNS.map((c) => c + '=?').join(', ')} WHERE id=?`, ...V9_VEHICLE_COLUMNS.map((c) => vv.rto[c]), vid)
+      run('UPDATE vehicles SET make=?, model=? WHERE id=?', vv.make, vv.model, vid)
+      // Add Vehicle & Finance: a vehicle is never saved on its own through this workflow (the whole save is one
+      // transaction, so a failed agreement leaves no vehicle behind). Closed agreements are edited vehicle-only.
+      if (vv.strict && !agParse(agP) && !(existing && get(`SELECT 1 x FROM finance_agreements WHERE vehicle_id=?`, vid))) fail('A finance agreement is required: complete the New Finance Agreement step.')
       let agreementId: number | null = null
       let fileNo: number | null = null
       if (agParse(agP)) {
         const cur = agP.id ? get('SELECT * FROM finance_agreements WHERE id=? AND vehicle_id=?', agP.id, vid) ?? fail('Agreement not found') : undefined
         const f = cleanAgreement(agP, cur)
+        if (vv.strict) { // Main tab: every field is mandatory
+          if (f.guarantor_customer_id == null) fail('Guarantor is required. Select a customer from Customer Master.')
+          if (f.agent_id == null) fail('Financier is required. Select a financier from Financier Master.')
+        }
         const ownNumber = cur ? cur.file_no == null : !!agP.opening // otherwise the agreement number is the MK file number
         if (ownNumber && f.agreement_no && get('SELECT id FROM finance_agreements WHERE agreement_no=? AND id<>?', f.agreement_no, cur?.id ?? 0)) fail('This agreement number is already used')
         if (f.guarantor_customer_id != null && f.guarantor_customer_id === vv.customer_id) fail('The Hirer cannot also be the Guarantor. Select a different customer as Guarantor.')
@@ -850,13 +898,29 @@ export function createCore(db: DB) {
   }
 
   // ===== Payments =====
+  // customer / vehicle / agreement details printed on a receipt (Aadhaar: only the last four digits are stored)
+  const RECEIPT_COLS = `c.name customer_name, c.mobile customer_mobile, c.customer_code, c.address customer_address, c.aadhaar_last4 customer_aadhaar_last4,
+    v.reg_no, v.make_model, v.make, v.model, a.agreement_no, a.file_no, a.agreement_date, a.emi_amount`
   const receiptData = (paymentId: number) => {
     const p = get(
-      `SELECT p.*, c.name customer_name, c.mobile customer_mobile, c.customer_code, v.reg_no, v.make_model, a.agreement_no, bl.name bank_name FROM payments p
+      `SELECT p.*, ${RECEIPT_COLS}, bl.name bank_name, af.name agent_name FROM payments p
        JOIN customers c ON c.id=p.customer_id JOIN vehicles v ON v.id=p.vehicle_id JOIN finance_agreements a ON a.id=p.agreement_id
+       LEFT JOIN agents af ON af.id=COALESCE(p.agent_id, a.agent_id)
        LEFT JOIN bank_accounts b ON b.id=p.bank_account_id LEFT JOIN ledgers bl ON bl.id=b.ledger_id WHERE p.id=?`, paymentId) ?? fail('Payment not found')
     const allocs = all(`SELECT e.emi_no, e.due_date, e.amount_due, pa.amount FROM payment_allocations pa JOIN emi_schedule e ON e.id=pa.emi_id WHERE pa.payment_id=? ORDER BY e.emi_no`, paymentId)
-    return { payment: p, allocations: allocs, ...agreementTotals(p.agreement_id), settings: settingsAll() }
+    // balance as it stood when this receipt was recorded: payments recorded up to and including it, and the late
+    // fees charged by then (later receipts do not change what this receipt printed). Not shown for a voided receipt.
+    let balance: { outstanding_before: number; outstanding_after: number } | null = null
+    if (p.status === 'valid') {
+      const a = get<{ total_payable: number }>('SELECT total_payable FROM finance_agreements WHERE id=?', p.agreement_id)!
+      const paidThrough = get<{ s: number }>(
+        `SELECT COALESCE(SUM(pa.amount),0) + (SELECT COALESCE(SUM(opening_paid),0) FROM emi_schedule WHERE agreement_id=?) s
+         FROM payment_allocations pa JOIN payments q ON q.id=pa.payment_id WHERE q.agreement_id=? AND q.status='valid' AND q.id<=?`, p.agreement_id, p.agreement_id, p.id)!.s
+      const fees = get<{ s: number }>(`SELECT COALESCE(SUM(amount),0) s FROM late_charges WHERE agreement_id=? AND status='valid' AND created_at<=?`, p.agreement_id, p.created_at)!.s
+      const after = a.total_payable + fees - paidThrough
+      balance = { outstanding_before: after + p.amount, outstanding_after: after }
+    }
+    return { payment: p, allocations: allocs, ...agreementTotals(p.agreement_id), balance, settings: settingsAll(), info: companyInfo() }
   }
   h['payments:list'] = (p) => {
     const params: any[] = []
@@ -872,14 +936,16 @@ export function createCore(db: DB) {
       params.push(like(q), like(q), like(q), like(q), like(q))
     }
     return all(
-      `SELECT p.*, c.name customer_name, c.customer_code, v.reg_no, a.agreement_no, l.name account_name,
+      `SELECT p.*, c.name customer_name, c.customer_code, v.reg_no, a.agreement_no, l.name account_name, COALESCE(p.agent_id, a.agent_id) financier_id, af.name agent_name,
         (SELECT group_concat(e.emi_no, ', ') FROM (SELECT e.emi_no FROM payment_allocations pa JOIN emi_schedule e ON e.id=pa.emi_id WHERE pa.payment_id=p.id ORDER BY e.emi_no) e) emi_nos
        FROM payments p JOIN customers c ON c.id=p.customer_id JOIN vehicles v ON v.id=p.vehicle_id JOIN finance_agreements a ON a.id=p.agreement_id
+       LEFT JOIN agents af ON af.id=COALESCE(p.agent_id, a.agent_id)
        LEFT JOIN bank_accounts b ON b.id=p.bank_account_id LEFT JOIN ledgers l ON l.id=b.ledger_id
        ${where} ORDER BY p.payment_date DESC, p.id DESC LIMIT 2000`, ...params)
   }
   h['payments:receipt'] = (p) => receiptData(p.id)
-  h['payments:record'] = (p) => {
+  /** the checks Save (payments:record) runs on the entered payment */
+  const paymentInput = (p: any) => {
     const agr = p.agreement_id
       ? get('SELECT a.id agreement_id, a.vehicle_id, a.customer_id FROM finance_agreements a WHERE a.id=?', p.agreement_id)
       : get(`SELECT a.id agreement_id, a.vehicle_id, a.customer_id FROM finance_agreements a WHERE a.vehicle_id=? ORDER BY CASE WHEN a.status IN ('Active','Defaulted') THEN 0 ELSE 1 END, a.id DESC LIMIT 1`, p.vehicle_id)
@@ -892,6 +958,52 @@ export function createCore(db: DB) {
     if (!(PAYMENT_MODES as readonly string[]).includes(mode)) fail('Invalid payment mode')
     const txn_ref = str(p.txn_ref, 'Transaction reference', { required: false, max: 80 })
     const notes = str(p.notes, 'Notes', { required: false, max: 500 })
+    // Financier (v12): an agreement that has a financier can only be credited to that financier's ledger; for an
+    // agreement without one (direct / older finance) the receipt may name a financier, or none.
+    const agrAgent = get<{ agent_id: number | null }>('SELECT agent_id FROM finance_agreements WHERE id=?', vehicle.agreement_id)!.agent_id
+    let agentId: number | null = p.agent_id ? Number(p.agent_id) : agrAgent
+    if (agentId != null) {
+      const ag = get('SELECT id, name, status FROM agents WHERE id=?', agentId) ?? fail('Financier not found')
+      if (agrAgent != null && agentId !== agrAgent) fail(`This agreement belongs to financier ${get('SELECT name FROM agents WHERE id=?', agrAgent)?.name ?? ''}. A receipt can only be credited to the agreement's own financier.`)
+      if (agrAgent == null && ag.status !== 'active') fail('The selected financier is inactive')
+      agentId = ag.id
+    }
+    return { vehicle, amount, date, mode, txn_ref, notes, agentId }
+  }
+  /** where the money lands: the Cash ledger, or the chosen bank account */
+  const paymentAccount = (mode: string, bankAccountId: any) => {
+    if (mode === 'Cash') return { bankAccountId: null as number | null, moneyLedger: sys('cash'), bankName: null as string | null }
+    const b = bankAccountId ? get('SELECT * FROM bank_accounts WHERE id=?', bankAccountId) : get(`SELECT * FROM bank_accounts WHERE status='active' ORDER BY id LIMIT 1`)
+    if (!b) fail('No active bank account found. Add a bank account under Accounts → Bank Accounts first.')
+    if (b!.status !== 'active') fail('The selected bank account is inactive')
+    return { bankAccountId: b!.id as number, moneyLedger: b!.ledger_id as number, bankName: (get('SELECT name FROM ledgers WHERE id=?', b!.ledger_id)?.name ?? null) as string | null }
+  }
+  /** which EMIs the amount pays: oldest unpaid first (or from a chosen EMI onwards); partial payments allowed */
+  const paymentPlan = (agreementId: number, amount: number, emiId?: number) => {
+    const emis = agreementEmis(agreementId)
+    const open = emis.filter((e) => e.remaining > 0)
+    const totalRemaining = open.reduce((s, e) => s + e.remaining, 0)
+    if (totalRemaining <= 0) fail('This finance agreement is already fully paid')
+    if (amount > totalRemaining) fail('Payment exceeds the outstanding balance of this finance agreement')
+    let ordered = open
+    if (emiId) {
+      const start = emis.find((e) => e.id === emiId) ?? fail('Selected EMI does not belong to this agreement')
+      if (start.remaining <= 0) fail('Selected EMI is already fully paid')
+      ordered = [...open.filter((e) => e.emi_no >= start.emi_no), ...open.filter((e) => e.emi_no < start.emi_no)]
+    }
+    const parts: { emi: (typeof open)[number]; amount: number }[] = []
+    let left = amount
+    for (const e of ordered) {
+      if (left <= 0) break
+      const part = Math.min(left, e.remaining)
+      parts.push({ emi: e, amount: part })
+      left -= part
+    }
+    if (left !== 0) throw new Error('Allocation mismatch') // safety net, rolls back
+    return parts
+  }
+  h['payments:record'] = (p) => {
+    const { vehicle, amount, date, mode, txn_ref, notes, agentId } = paymentInput(p)
     const token = typeof p.client_token === 'string' && p.client_token ? p.client_token.slice(0, 64) : null
 
     return tx(() => {
@@ -899,44 +1011,21 @@ export function createCore(db: DB) {
         const ex = get('SELECT id FROM payments WHERE client_token=?', token)
         if (ex) return { id: ex.id, duplicate: true }
       }
-      // where the money lands: Cash ledger, or the chosen bank account
-      let bankAccountId: number | null = null
-      let moneyLedger = sys('cash')
-      if (mode !== 'Cash') {
-        const b = p.bank_account_id ? get('SELECT * FROM bank_accounts WHERE id=?', p.bank_account_id) : get(`SELECT * FROM bank_accounts WHERE status='active' ORDER BY id LIMIT 1`)
-        if (!b) fail('No active bank account found. Add a bank account under Accounts → Bank Accounts first.')
-        if (b!.status !== 'active') fail('The selected bank account is inactive')
-        bankAccountId = b!.id; moneyLedger = b!.ledger_id
-      }
+      const { bankAccountId, moneyLedger } = paymentAccount(mode, p.bank_account_id)
       if (txn_ref && get(`SELECT 1 x FROM payments WHERE mode=? AND txn_ref=? AND status='valid'`, mode, txn_ref)) fail('A payment with this mode and transaction reference is already recorded')
       const same = get(`SELECT receipt_no FROM payments WHERE agreement_id=? AND amount=? AND payment_date=? AND mode=? AND status='valid'`, vehicle.agreement_id, amount, date, mode)
       if (same && !p.confirmDuplicate) fail(`CONFIRM:A payment of the same amount, date and mode was already recorded (${same.receipt_no}). Record again?`)
 
-      const emis = agreementEmis(vehicle.agreement_id)
-      const open = emis.filter((e) => e.remaining > 0)
-      const totalRemaining = open.reduce((s, e) => s + e.remaining, 0)
-      if (totalRemaining <= 0) fail('This finance agreement is already fully paid')
-      if (amount > totalRemaining) fail('Payment exceeds the outstanding balance of this finance agreement')
-      let ordered = open
-      if (p.emi_id) {
-        const start = emis.find((e) => e.id === p.emi_id) ?? fail('Selected EMI does not belong to this agreement')
-        if (start.remaining <= 0) fail('Selected EMI is already fully paid')
-        ordered = [...open.filter((e) => e.emi_no >= start.emi_no), ...open.filter((e) => e.emi_no < start.emi_no)]
-      }
-      const r = run(`INSERT INTO payments(customer_id,vehicle_id,agreement_id,amount,payment_date,mode,txn_ref,notes,client_token,bank_account_id) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-        vehicle.customer_id, vehicle.id, vehicle.agreement_id, amount, date, mode, txn_ref, notes, token, bankAccountId)
+      const parts = paymentPlan(vehicle.agreement_id, amount, p.emi_id)
+      const r = run(`INSERT INTO payments(customer_id,vehicle_id,agreement_id,amount,payment_date,mode,txn_ref,notes,client_token,bank_account_id,agent_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+        vehicle.customer_id, vehicle.id, vehicle.agreement_id, amount, date, mode, txn_ref, notes, token, bankAccountId, agentId)
       const pid = Number(r.lastInsertRowid)
       run('UPDATE payments SET payment_code=?, receipt_no=? WHERE id=?', 'PAY-' + pad(pid, 6), 'RCP-' + pad(pid, 6), pid)
-      let left = amount
       const insA = db.prepare('INSERT INTO payment_allocations(payment_id,emi_id,amount) VALUES(?,?,?)')
-      for (const e of ordered) {
-        if (left <= 0) break
-        const part = Math.min(left, e.remaining)
+      for (const { emi: e, amount: part } of parts) {
         insA.run(pid, e.id, part)
         acc.accrueEmi(e.id, e.due_date < date ? e.due_date : date) // interest for this EMI is earned by now
-        left -= part
       }
-      if (left !== 0) throw new Error('Allocation mismatch') // safety net, rolls back
       const ag = get('SELECT agreement_no FROM finance_agreements WHERE id=?', vehicle.agreement_id)!
       acc.post({ date, type: 'Receipt', narration: `EMI receipt RCP-${pad(pid, 6)} - ${ag.agreement_no}`, source: { type: 'payment', id: pid },
         lines: [{ ledger_id: moneyLedger, debit: amount }, { ledger_id: sys('receivables'), credit: amount, customer_id: vehicle.customer_id, agreement_id: vehicle.agreement_id }] })
@@ -1053,6 +1142,152 @@ export function createCore(db: DB) {
       acc.audit('cash_txn', p.id, 'void', { amount: cur.amount, description: cur.description }, null, reason)
       return { ok: true }
     })
+  }
+
+  // ===== Financier transactions (v11): Transactions → Other Transaction and Settlement Entry =====
+  // Each entry is stored once in financier_txns and posted once (source fin_txn) in the double-entry books:
+  //   Credit (money received for the financier):  Dr Cash / bank account      Cr Financier Accounts
+  //   Debit  (money paid out for the financier):  Dr Financier Accounts       Cr Cash / bank account
+  // A settlement is always a Credit. The same client_token returns the entry already saved, so a repeated Save or a
+  // retry after an interrupted save never stores or posts it twice.
+  const FIN_KIND = { other: { prefix: 'OT-', voucher: 'Other Transaction', label: 'transaction' }, settlement: { prefix: 'ST-', voucher: 'Settlement', label: 'settlement' } } as const
+  const finSave = (kind: keyof typeof FIN_KIND, p: any) => {
+    const description = str(p.description, kind === 'other' ? 'Transaction details' : 'Narration', { required: kind === 'other', max: 200 })
+    const amount = paise(p.amount, kind === 'other' ? 'Amount' : 'Settlement amount')
+    const date = reqDate(p.txn_date ?? today(), 'Transaction date')
+    if (date > today()) fail('Transaction date cannot be in the future')
+    const direction = kind === 'settlement' ? 'Credit' : p.direction
+    if (direction !== 'Credit' && direction !== 'Debit') fail('Select Credit or Debit')
+    const mode = str(p.mode, 'Payment mode')
+    if (!(PAYMENT_MODES as readonly string[]).includes(mode)) fail('Invalid payment mode')
+    // Other Transaction: as in EMI Receipt, Cash goes to the cash book and every other mode through a bank account.
+    // Settlement: chosen separately as Cash / By Account.
+    const account = kind === 'other' ? (mode === 'Cash' ? 'Cash' : 'By Account') : p.account
+    if (account !== 'Cash' && account !== 'By Account') fail('Select Cash or By Account')
+    const agentId = Number(p.agent_id)
+    if (!Number.isInteger(agentId) || agentId <= 0) fail('Select the financier')
+    const ag = get('SELECT id, name, status FROM agents WHERE id=?', agentId) ?? fail('Financier not found')
+    if (ag.status !== 'active') fail('The selected financier is inactive')
+    let veh: Row | undefined
+    if (kind === 'settlement') {
+      const vid = Number(p.vehicle_id)
+      if (!Number.isInteger(vid) || vid <= 0) fail('Select the vehicle number')
+      veh = get(`SELECT v.id, v.reg_no, v.customer_id,
+          (SELECT a.id FROM finance_agreements a WHERE a.vehicle_id=v.id ORDER BY CASE WHEN a.status IN ('Active','Defaulted') THEN 0 ELSE 1 END, a.id DESC LIMIT 1) agreement_id
+        FROM vehicles v WHERE v.id=?`, vid) ?? fail('Vehicle not found')
+    }
+    const token = typeof p.client_token === 'string' && p.client_token ? p.client_token.slice(0, 64) : null
+    const txn_ref = str(p.txn_ref, 'Transaction reference', { required: false, max: 80 })
+    return tx(() => {
+      if (token) {
+        const ex = get('SELECT id, ref_no FROM financier_txns WHERE client_token=?', token)
+        if (ex) return { id: ex.id, ref_no: ex.ref_no, duplicate: true }
+      }
+      if (txn_ref) {
+        const same = get(`SELECT ref_no FROM financier_txns WHERE mode=? AND txn_ref=? AND status='valid'`, mode, txn_ref)
+        if (same) fail(`This ${mode} transaction reference is already recorded on ${same.ref_no}`)
+      }
+      let moneyLedger = sys('cash'), bankId: number | null = null
+      if (account === 'By Account') {
+        if (!p.bank_account_id) fail('Select the bank account')
+        const b = get('SELECT * FROM bank_accounts WHERE id=?', Number(p.bank_account_id)) ?? fail('Bank account not found')
+        if (b.status !== 'active') fail('The selected bank account is inactive')
+        moneyLedger = b.ledger_id; bankId = b.id
+      }
+      const dup = get(`SELECT ref_no FROM financier_txns WHERE kind=? AND agent_id=? AND txn_date=? AND amount=? AND direction=? AND COALESCE(vehicle_id,0)=? AND status='valid'`, kind, agentId, date, amount, direction, veh?.id ?? 0)
+      if (dup && !p.confirmDuplicate) fail(`CONFIRM:A ${FIN_KIND[kind].label} with the same financier, date and amount was already saved (${dup.ref_no}). Save it again?`)
+      const r = run(`INSERT INTO financier_txns(kind,txn_date,agent_id,direction,amount,mode,account,bank_account_id,vehicle_id,customer_id,agreement_id,description,client_token,txn_ref) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        kind, date, agentId, direction, amount, mode, account, bankId, veh?.id ?? null, veh?.customer_id ?? null, veh?.agreement_id ?? null, description, token, txn_ref)
+      const id = Number(r.lastInsertRowid)
+      // each kind has its own series (OT-000001…, ST-000001…); rows are never deleted, so the count is the serial
+      const ref = FIN_KIND[kind].prefix + pad(get<{ n: number }>('SELECT COUNT(*) n FROM financier_txns WHERE kind=? AND id<=?', kind, id)!.n, 6)
+      run('UPDATE financier_txns SET ref_no=? WHERE id=?', ref, id)
+      const narration = kind === 'other' ? `${ref} ${ag.name} - ${description}` : `Settlement ${ref} - ${veh!.reg_no} - ${ag.name}${description ? ' - ' + description : ''}`
+      const ct = veh?.customer_id ?? null
+      const lines = direction === 'Credit'
+        ? [{ ledger_id: moneyLedger, debit: amount, customer_id: ct }, { ledger_id: sys('financiers'), credit: amount, customer_id: ct }]
+        : [{ ledger_id: sys('financiers'), debit: amount, customer_id: ct }, { ledger_id: moneyLedger, credit: amount, customer_id: ct }]
+      acc.post({ date, type: FIN_KIND[kind].voucher, narration, source: { type: 'fin_txn', id }, lines })
+      acc.audit('fin_txn', id, 'create', null, { ref_no: ref, kind, direction, amount, agent_id: agentId, vehicle_id: veh?.id ?? null })
+      return { id, ref_no: ref }
+    })
+  }
+  h['fintxn:saveOther'] = (p) => finSave('other', p)
+  h['fintxn:saveSettlement'] = (p) => finSave('settlement', p)
+  h['fintxn:list'] = (p) => {
+    const kind = p?.kind === 'settlement' ? 'settlement' : 'other'
+    return all(`SELECT t.*, ag.name agent_name, ag.company agent_company, v.reg_no, c.name customer_name, bl.name bank_name
+      FROM financier_txns t JOIN agents ag ON ag.id=t.agent_id LEFT JOIN vehicles v ON v.id=t.vehicle_id LEFT JOIN customers c ON c.id=t.customer_id
+      LEFT JOIN bank_accounts b ON b.id=t.bank_account_id LEFT JOIN ledgers bl ON bl.id=b.ledger_id
+      WHERE t.kind=? ORDER BY t.txn_date DESC, t.id DESC LIMIT ?`, kind, Math.min(Number(p?.limit) || 20, 500))
+  }
+
+  /** Reports → Financial Ledger: one financier's account over a period, read from the stored records (nothing is
+   *  copied). Credits: customer receipts on the financier's agreements, settlements, Other Transactions marked
+   *  Credit. Debits: finance disbursed on the financier's agreements and Other Transactions marked Debit.
+   *  Balance = credits - debits (a positive balance is a Cr balance). Voided receipts and reversed disbursements
+   *  are left out; each record comes from exactly one source, so nothing can appear twice. */
+  h['financier:ledger'] = (p) => {
+    const agentId = Number(p?.agent_id)
+    if (!Number.isInteger(agentId) || agentId <= 0) fail('Select the financier')
+    const ag = get('SELECT id, agent_code, name, company, mobile FROM agents WHERE id=?', agentId) ?? fail('Financier not found')
+    const from = reqDate(p.from, 'From date'), to = reqDate(p.to, 'To date')
+    if (from > to) fail('From date must not be after To date')
+    const fileLbl = `CASE WHEN a.file_no IS NOT NULL THEN 'MK ' || substr('0000' || a.file_no, -4) ELSE a.agreement_no END`
+    // every row: src, src_id, date, type, ref_no, description, debit, credit, customer_name, reg_no, mode, bank_name, txn_ref
+    const cash = sys('cash'), suspense = sys('suspense')
+    const rows = all(
+      `SELECT * FROM (
+        SELECT 'receipt' src, p.id src_id, p.payment_date date, 'Customer Receipt' type, p.receipt_no ref_no,
+          'EMI receipt - ' || c.name || ' · ' || v.reg_no || ' · ' || ${fileLbl} description, 0 debit, p.amount credit,
+          c.name customer_name, v.reg_no, p.mode, COALESCE(bl.name,'') bank_name, p.txn_ref, ${fileLbl} file_lbl, '' kind, '' note
+        FROM payments p JOIN finance_agreements a ON a.id=p.agreement_id JOIN customers c ON c.id=p.customer_id JOIN vehicles v ON v.id=p.vehicle_id
+          LEFT JOIN bank_accounts b ON b.id=p.bank_account_id LEFT JOIN ledgers bl ON bl.id=b.ledger_id
+        WHERE COALESCE(p.agent_id, a.agent_id)=? AND p.status='valid'
+        UNION ALL
+        SELECT 'disbursement', d.id, d.entry_date, 'Finance Disbursement', ${fileLbl},
+          'Finance disbursed - ' || c.name || ' · ' || v.reg_no, d.amount, 0, c.name, v.reg_no,
+          CASE d.lid WHEN ${cash} THEN 'Cash' WHEN ${suspense} THEN 'Not recorded' ELSE 'Bank Account' END,
+          CASE WHEN d.lid IN (${cash}, ${suspense}) THEN '' ELSE lg.name END, '', ${fileLbl}, '', ''
+        FROM (SELECT e.id, e.entry_date, e.source_id, SUM(l.credit) amount, MAX(l.ledger_id) lid
+              FROM journal_entries e JOIN journal_lines l ON l.entry_id=e.id
+              WHERE e.source_type LIKE 'agreement%' AND e.voucher_type='Disbursement' AND e.status='valid' AND l.credit>0 AND l.ledger_id<>?
+              GROUP BY e.id) d
+          JOIN finance_agreements a ON a.id=d.source_id JOIN customers c ON c.id=a.customer_id JOIN vehicles v ON v.id=a.vehicle_id JOIN ledgers lg ON lg.id=d.lid
+        WHERE a.agent_id=?
+        UNION ALL
+        SELECT 'fin_txn', t.id, t.txn_date, CASE WHEN t.kind='settlement' THEN 'Settlement' ELSE 'Other Transaction' END, t.ref_no,
+          CASE WHEN t.kind='settlement' THEN 'Settlement - ' || COALESCE(v.reg_no,'') || COALESCE(' · ' || c.name,'') || CASE WHEN t.description<>'' THEN ' - ' || t.description ELSE '' END ELSE t.description END,
+          CASE WHEN t.direction='Debit' THEN t.amount ELSE 0 END, CASE WHEN t.direction='Credit' THEN t.amount ELSE 0 END,
+          COALESCE(c.name,''), COALESCE(v.reg_no,''), t.mode, COALESCE(bl.name,''), t.txn_ref, CASE WHEN a.id IS NULL THEN '' ELSE ${fileLbl} END, t.kind, t.description
+        FROM financier_txns t LEFT JOIN vehicles v ON v.id=t.vehicle_id LEFT JOIN customers c ON c.id=t.customer_id LEFT JOIN finance_agreements a ON a.id=t.agreement_id
+          LEFT JOIN bank_accounts b ON b.id=t.bank_account_id LEFT JOIN ledgers bl ON bl.id=b.ledger_id
+        WHERE t.agent_id=? AND t.status='valid'
+      ) ORDER BY date, CASE src WHEN 'disbursement' THEN 0 WHEN 'receipt' THEN 1 ELSE 2 END, src_id`,
+      agentId, sys('charges'), agentId, agentId)
+    const opening = rows.filter((r) => r.date < from).reduce((s, r) => s + r.credit - r.debit, 0)
+    // register remark: what the entry is, then its own number, the agreement's file number and the payment reference
+    const remark = (r: Row) => {
+      const ref = r.txn_ref ? `Ref ${r.txn_ref}` : ''
+      const mode = r.mode === 'Bank' ? 'Bank Account' : r.mode // receipts saved before v12 stored 'Bank'
+      const parts =
+        r.src === 'receipt' ? ['EMI Receipt', r.ref_no, r.file_lbl, mode, ref]
+        : r.src === 'disbursement' ? ['Finance Disbursement', r.file_lbl, r.customer_name]
+        : r.kind === 'settlement' ? ['Settlement', r.ref_no, r.file_lbl, mode, ref, r.note]
+        : [r.credit > 0 ? 'Other Credit' : 'Other Debit', r.ref_no, r.note, mode, ref]
+      return parts.filter(Boolean).join(' · ')
+    }
+    let bal = opening
+    const entries: Row[] = rows.filter((r) => r.date >= from && r.date <= to).map((r) => ({ ...r, remarks: remark(r), balance: (bal += r.credit - r.debit) }))
+    const sum = (f: (r: Row) => boolean, k: 'debit' | 'credit') => entries.filter(f).reduce((s, r) => s + r[k], 0)
+    const total_receipts = sum((r) => r.type === 'Customer Receipt', 'credit')
+    const total_settlements = sum((r) => r.type === 'Settlement', 'credit')
+    const other_credits = sum((r) => r.type === 'Other Transaction', 'credit')
+    const total_credit = sum(() => true, 'credit'), total_debit = sum(() => true, 'debit')
+    return {
+      financier: ag, from, to, opening, entries, total_receipts, total_settlements, other_credits, total_credit, total_debit,
+      closing: opening + total_credit - total_debit, settings: settingsAll(), info: companyInfo(),
+    }
   }
 
   // ===== Ledger groups, ledgers, bank accounts =====
